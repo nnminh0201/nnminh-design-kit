@@ -16,6 +16,8 @@
                             (copied from pkg.json > anatomy); a unit without a file has not been measured
   tokens.json               DS semantic tokens, resolved values, light mode (handoff.tokens: true)
   gaps.md                   template: what developers and agents ask BA, and the answers (handoff.gaps, default on)
+  DESIGN.md                 how an undrawn part looks: the confirmed sections of the project DESIGN.md, tokens as values, Figma
+                            links for reference screens (handoff.design, default on; absent when nothing is confirmed)
   design-spec.html          ONLY when someone needs a visual copy; generated from spec/, never edited by hand
   requirements/
     checklist-feature.csv   feature list (step 5)
@@ -62,6 +64,7 @@ Write in the project language. Keep only rows for files the package has (drop `c
 | One unit: business rules, screens (route, how to reach, Figma link), design notes (components, tokens, states) | `spec/<unit>.md` |
 | How an editable or interactive component behaves: structure, what each button does, limits, keys, styles in pt and tokens | `anatomy/<unit>.md` |
 | A token's value | `tokens.json` |
+| How an undrawn state, screen, viewport or mode looks | `DESIGN.md` |
 | A question the spec, the anatomy and the prototype do not answer | write it in `gaps.md` |
 | Feature list | `requirements/checklist-feature.csv` |
 | Page changes and data between pages (multi-page) | `spec/cross-page.md` |

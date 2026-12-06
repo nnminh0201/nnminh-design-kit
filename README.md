@@ -59,7 +59,7 @@ Call a skill as `/kit:<skill>`. Claude also picks the right skill from a plain r
 | `brief` | Entry point. Finds out which job the request is and routes it. |
 | `adopt` | Builds a base DS from a preset (shadcn or atelier), with Material 3 structure for mobile and tablet. |
 | `kickoff` | Sets up a project: config, DS link, stack, first app. |
-| `context` | Keeps product memory: overview, personas, UX principles, business rules, decision log, rules registry. |
+| `context` | Keeps product memory: overview, personas, UX principles, business rules, decision log, rules registry, and DESIGN.md, the design intent agents read before building. |
 | `define` | Splits requirements into units, questions for PM or BA, waves and a traceability matrix. To port an existing page, `extract_rules.py` drafts a parity checklist. |
 | `explore` | Builds two to four design directions with the DS and records the chosen one. |
 | `prototype` | Builds screens and flows with the DS. Asks before any new component or page. A ported page ends with a parity check. |
@@ -108,6 +108,7 @@ Solid arrows show the usual order of work. Dotted arrows show routing or optiona
 |---|---|
 | The plan and its waves, before anything is built | `define` |
 | One design direction, with the reason | `explore` |
+| Each section of DESIGN.md, before the agents rely on it | `context` |
 | Every new component and every new page | `prototype` |
 | A local component proposed to the DS, then accepted into it | `contribute` |
 | A difference between the build and the design, accepted as intended | `verify` |

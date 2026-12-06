@@ -37,6 +37,7 @@ Which skill does what:
 ## 2. Source of truth
 
 - The DS profile `{{DS_PATH}}` is the only source: `ds.json`, `{{RULES}}`, `{{CATALOG}}`, and the bundle `{{DS_BUNDLE}}`. `rules.md` overrides everything else.
+- `DESIGN.md` (`kit.config.json > paths.design`, default `DESIGN.md`) gives intent, composition and reference screens, not names or values: DS profile and bundle win on names and values, and the rules win on conflicts. Read it before you build a screen when the file exists. A confirmed section changes only after a named person approves a decision (skill `context`).
 - Read the source before you build or review. Token values in the bundle win over prose when they disagree.
 - Never write a token, class, component name or version from memory or from an older copy. Source unreadable → stop and say so; never invent styles.
 

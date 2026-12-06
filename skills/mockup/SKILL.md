@@ -31,6 +31,7 @@ Scripts: `S=skills/mockup/scripts`. Every script has `--help`.
 3. **Target Figma file:** link and page from the user (edit rights). `create_session` once and reuse the session id. Page name: `[<work-item code>] <feature>` (same as `wireflow`). A `node-id` that is a page: build there; a frame: ask. Never delete pages or nodes outside the two boards this skill made.
 4. **Library check:** `get_libraries` for the target file. Every library from step 0.2 must be in `libraries_added_to_file`. Missing: **stop** and ask the user to add it (Assets › Libraries). Never substitute raw colours or numbers.
 5. Read the DS version label of the prototype (footer, `<meta name="ds-version">`) for the board header. It differs from `ds.json > version`: remind the user and offer `sync`.
+6. **Design intent:** DESIGN.md (`paths.design`) when present: read sections thesis to references and open at least one reference screen of the same screen type before building. It gives intent and composition; DS names and values come from the profile, and rules win over it. Missing → continue, suggest `context` once. Library components and variables still come from step 0.2.
 
 Before the first `use_figma` call: load `figma-use` (mandatory). Before the first write: also load `figma-generate-design`. Pass `skillNames: "figma-use,figma-generate-design"` on every write.
 

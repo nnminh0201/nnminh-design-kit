@@ -128,6 +128,7 @@ Scripts find `kit.config.json` by walking up from the current directory. `script
 | `handoff.tokensInclude` | extra token name prefixes for `tokens.json`, e.g. `["--acme-white", "--acme-num-border-width-"]` | `[]` | `handoff` |
 | `handoff.requireNotes` | `spec_md.py check` on a unit that has screens but no pinned element and no `anatomy/<unit>.md`: `off`, `warn`, `error` | `warn` | `handoff`, `annotate` |
 | `handoff.gaps` | write the template `gaps.md` (open questions from developers and their agents) into a package with a spec | `true` | `handoff` |
+| `handoff.design` | pack the confirmed sections of the project `DESIGN.md` into the package as `DESIGN.md` (token values resolved, reference screens as Figma links, no screen images); `AGENTS.md` then lists it as the last source. Skipped without the project file or a confirmed section | `true` | `handoff` |
 | `email.subject` | subject template | as above | `share` |
 | `email.attachLimitMB` | largest zip attached to a draft; bigger zips get a link instead | `3` (what mail connectors usually accept per call) | `share` |
 | `email.demoLinks` | `false`: the email has no demo, prototype or flow link at all | `true` | `share` |
@@ -138,6 +139,7 @@ Scripts find `kit.config.json` by walking up from the current directory. `script
 | `deploy.type` | `none`, `vercel`, `static` | `none` | demo links in `wireflow`, `share`, `handoff` |
 | `deploy.site` | base URL of the deployed prototypes | `null` | same |
 | `paths.context` | product context files and the decision log (`decisions/`) | `product-context` | `context`, `define`, `explore`, `prototype`, `handoff` |
+| `paths.design` | the DESIGN.md file: how the product should look and feel, read by the agents before they build a screen | `DESIGN.md` | `context`, `explore`, `prototype`, `mockup`, `handoff`, `review`, `document`, `sync` |
 | `paths.validation` | validation plans, runs (report, screenshots, diffs) and the accepted baseline, one sub-folder per app | `docs/validation` | `validate`, `handoff` |
 | `paths.verify` | implementation checks: pairs, runs (report, screenshots, side-by-side images) and accepted deviations | `docs/verify` | `verify` |
 | `paths.rules` | project and app layer of the rules registry, one file per rule (`<category>/<ID>-<slug>.md`). See [rules.md](rules.md) | `rules` | every skill (`scripts/rules.py`), `kickoff` creates it |
@@ -291,6 +293,7 @@ A profile may live inside the project repository (recommended for a private DS) 
 | `ds/<name>/` | DS profile: tokens, CSS bundle, `catalog.md`, `catalog.json`, `rules.md`, `rules/` (DS layer of the rules registry) | `adopt`, `document` | top-level `ds`, `apps[].ds` |
 | `rules/` | Project and app rules, one file per rule (`<category>/<ID>-<slug>.md`) | `kickoff`, `rules.py add`, `context` | `paths.rules` |
 | `product-context/` | Overview, personas, UX principles, business rules, constraints, `decisions/` | `context`, `explore`, `define`, `prototype`, `verify` | `paths.context` |
+| `DESIGN.md` | Feel, thesis, composition, patterns, what is beyond the prototype, dos and don'ts, reference screens, and a generated index of the DS and rules | `context` (`design.py`); `document`, `sync` (`design.py update`, index only); read by `explore`, `prototype`, `mockup`, `handoff`, `review` | `paths.design` |
 | `docs/plans/` | Requirement analysis, waves, traceability | `define` | `paths.plans` |
 | `docs/explorations/<slug>/` | Directions, comparison page, decision | `explore` | `paths.explorations` |
 | `apps/<app>/` | Prototypes | `kickoff`, `prototype` | `apps[].path` |

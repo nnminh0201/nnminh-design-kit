@@ -44,7 +44,8 @@ DEFAULTS = {
                 "itemLabel": "", "grepLabels": [], "dsLabel": "auto", "dsLabelCheck": "warn",
                 "specFiles": {"archive": "archive.md", "crossPage": "cross-page.md", "legacy": []},
                 "csv": {"feature": None, "qc": None}, "pre": None, "post": None, "specFields": {},
-                "smokeWidths": [400, 768, 1280], "tokens": False, "tokensInclude": [], "requireNotes": "warn", "gaps": True},
+                "smokeWidths": [400, 768, 1280], "tokens": False, "tokensInclude": [], "requireNotes": "warn", "gaps": True,
+                "design": True},
     "email": {"subject": "[{app}] Design - {feature} - {version}", "attachLimitMB": 3, "demoLinks": True, "maxItems": 12,
               "template": None},
     "deploy": {"type": "none", "site": None},
@@ -59,7 +60,7 @@ DEFAULTS = {
                  "contentRoot": "main, #app, [role=main]", "threshold": 0.5, "minPixels": 100, "artifactsDir": None},
     "skills": {},
     "rules": {"categories": {}, "groups": []},
-    "paths": {"changelog": "CHANGELOG.md", "plans": "docs/plans", "audits": "docs/audits", "explorations": "docs/explorations", "context": "product-context", "validation": "docs/validation", "verify": "docs/verify", "rules": "rules"},
+    "paths": {"changelog": "CHANGELOG.md", "plans": "docs/plans", "audits": "docs/audits", "explorations": "docs/explorations", "context": "product-context", "validation": "docs/validation", "verify": "docs/verify", "rules": "rules", "design": "DESIGN.md"},
 }
 
 DS_DEFAULTS = {
@@ -224,6 +225,34 @@ def css_load(cfg, app_id=None):
     if load_ == "link" and not link and css.get("bundle") and "://" not in css["bundle"]:
         link = Path(css["bundle"]).name
     return {"load": load_, "linkPath": link if load_ == "link" else None}
+
+
+def css_tokens(cfg):
+    """{custom property name: {"value": resolved value, "ref"?: original definition}} of every :root custom property of the
+    DS bundle (ds.json > css.bundle) whose var() chain resolves, light mode (the :root blocks). {} when the bundle is
+    missing, a URL, or not a file."""
+    b = (((cfg or {}).get("_ds") or {}).get("css") or {}).get("bundle")
+    f = Path(ds_path(cfg, b)) if b and "://" not in b else None
+    if f is None or not f.is_file():
+        return {}
+    css = f.read_text(encoding="utf-8")
+    defs = {}
+    for blk in re.findall(r":root\s*\{(.*?)\}", css, re.S):
+        for name, v in re.findall(r"(--[A-Za-z0-9_-]+)\s*:\s*([^;}]+?)\s*(?:;|$)", blk):   # the last one may have no ;
+            defs.setdefault(name, v.strip())
+
+    def resolve(v, depth=0):
+        if depth > 12 or "var(" not in v:
+            return v
+        return re.sub(r"var\((--[A-Za-z0-9_-]+)(?:\s*,\s*([^)]*))?\)",
+                      lambda m: resolve(defs[m.group(1)], depth + 1) if m.group(1) in defs else (m.group(2) or m.group(0)), v)
+
+    out = {}
+    for name, v in sorted(defs.items()):
+        r = resolve(v)
+        if "var(" not in r:
+            out[name] = {"value": r, **({"ref": v} if v != r else {})}
+    return out
 
 
 def ds_changelog(cfg):
@@ -1081,6 +1110,25 @@ def selftest():
         (sp / f"{u}.md").write_text(f"# {u} · x\n{head}\n", encoding="utf-8")
     dr = dropped_units({"language": "vi"}, sp)
     assert dr == {"FR-02": "Thay ở 1.1.0 bằng FR-05", "N11": "Bỏ ở 1.5.0", "FR-03": "Dropped in 1.5.0", "FR-06": "removed"}, dr
+    # css_tokens: resolved :root custom properties of the DS bundle (var() chains followed, unresolved ones left out)
+    (d / "ds" / "tk" / "dist").mkdir(parents=True)
+    (d / "ds" / "tk" / "ds.json").write_text(json.dumps({"name": "tk"}))
+    (d / "ds" / "tk" / "dist" / "tk.css").write_text(
+        ":root{--a-color-blue-500:#0066ff;--a-bg-primary:var(--a-color-blue-500);--a-bg-bad:var(--a-missing)}[data-mode=dark]{--a-bg-primary:#003}")
+    ct = dict(load(d))
+    ct["_ds"], ct["_ds_dir"] = read_profile(d, "ds/tk")
+    assert css_tokens(ct) == {}, "no css.bundle: no tokens, no exception"
+    ct["_ds"]["css"]["bundle"] = "dist/tk.css"
+    tk = css_tokens(ct)
+    assert tk["--a-bg-primary"] == {"value": "#0066ff", "ref": "var(--a-color-blue-500)"} and tk["--a-color-blue-500"] == {"value": "#0066ff"}, tk
+    assert "--a-bg-bad" not in tk, "an unresolved var() is left out"
+    (d / "ds" / "tk" / "dist" / "min.css").write_text(":root{--a-bg-primary:#0066ff;--a-num-sp-8:8px}:root{--a-x:1px;\n}")
+    ct["_ds"]["css"]["bundle"] = "dist/min.css"
+    tk = css_tokens(ct)
+    assert tk == {"--a-bg-primary": {"value": "#0066ff"}, "--a-num-sp-8": {"value": "8px"}, "--a-x": {"value": "1px"}}, "minified: the last property has no ;"
+    ct["_ds"]["css"]["bundle"] = "https://cdn.example.com/acme.css"
+    assert css_tokens(ct) == {}, "a URL bundle: no tokens"
+    assert DEFAULTS["paths"]["design"] == "DESIGN.md" and DEFAULTS["handoff"]["design"] is True, "design defaults"
     print("kitconf selftest OK")
 
 

@@ -1,6 +1,6 @@
 ---
 name: context
-description: "Set up and maintain the product context the other skills read before they plan, explore or build: product overview, personas, UX principles, business rules, constraints, a decision log where every design or product decision has a status (observed, proposed, approved, implemented, verified, rejected, superseded) and names who decided, and the rules registry (one file per rule in kit, DS, project and app layers, with exceptions, automated checks and the decision behind each). Use when the user says 'set up product context', 'remember this decision', 'why did we decide X', 'what did we agree', 'record that the team approved…', 'add a rule', 'why is this a rule', 'which rules apply', 'split our rules document', when a project has no product-context folder yet, or when another skill needs product facts it cannot find. Do not use to analyse a PRD into waves (`define`), to compare design directions (`explore`) or to document the DS (`document`). Also use for the same request in any language."
+description: "Set up and maintain the product context the other skills read before they plan, explore or build: product overview, personas, UX principles, business rules, constraints, a decision log where every design or product decision has a status (observed, proposed, approved, implemented, verified, rejected, superseded) and names who decided, the rules registry (one file per rule in kit, DS, project and app layers, with exceptions, automated checks and the decision behind each), and DESIGN.md (how the product should look and feel, for the agents). Use when the user says 'set up product context', 'set up DESIGN.md', 'remember this decision', 'why did we decide X', 'what did we agree', 'record that the team approved…', 'add a rule', 'why is this a rule', 'which rules apply', 'split our rules document', when a project has no product-context folder yet, or when another skill needs product facts it cannot find. Do not use to analyse a PRD into waves (`define`), to compare design directions (`explore`) or to document the DS (`document`). Also use for the same request in any language."
 ---
 
 # Context: product memory and decisions
@@ -25,6 +25,7 @@ Reason: without memory every session relearns the product; without a status, a s
 | `business-rules.md` | Rules the design must not break, quoted from their source |
 | `constraints.md` | Technical, legal, brand and out-of-scope limits |
 | `decisions/D-001-<slug>.md` | One decision each; `decisions/index.md` lists them |
+| `DESIGN.md` (project root, `paths.design`) | How the product should look and feel: feel, thesis, composition, patterns, beyond the DS, dos and don'ts, reference screens. See "DESIGN.md" below |
 
 ## Decision status
 
@@ -72,18 +73,38 @@ Rules the team must keep (tokens only, ask before a new page, chips use the DS t
 
 Never invent the severity, the decision or the date of a rule: ask, or leave it `Unconfirmed` in a proposed rule.
 
+## DESIGN.md
+
+The file at the project root (`paths.design`, default `DESIGN.md`) tells the agents how this product should look and feel. It decides how something looks, never whether it exists (that is the plan and the decisions). Sections, in order: `feel`, `thesis`, `composition`, `patterns`, `beyond`, `dos`, `references`. It never holds token values: names and prefixes only; the DS profile and bundle win on names and values, and rules win over it. Script: `G=<kit>/skills/context/scripts/design.py` (`--help` lists every command).
+
+Set up:
+
+1. `python3 $G init`. It never overwrites an existing file.
+2. `python3 $G draft` prints the material: context files, approved and implemented decisions, the chosen direction of each exploration, the validated screens per app, the sections now in the file. It writes nothing.
+3. Draft sections 1–7 from that material. Mark every inference `(observed: <source>)`. Pick 3–6 reference screens that passed `validate` or were chosen in `explore`.
+4. The designer reviews each section. When they say yes to one: `python3 $G confirm <key> --by "<name>"` with the name as they gave it; never "team" or your own name. Only a human confirms.
+5. `python3 $G check` (ERROR exits 1; WARN and NOTE are for the report). `python3 $G update` refreshes the generated index.
+
+| Request | Do |
+|---|---|
+| Change a confirmed section | A decision approved by a named person first (`decisions.py add`, then `set <id> approved --by "<name>"`). Then edit the section, cite the decision id in it, run `confirm <key> --by "<name>"` again. Never edit a confirmed section silently. |
+| Change an unconfirmed section | Edit it; keep `(observed: <source>)` on anything nobody confirmed. |
+| The DS, catalogue or rules changed | `python3 $G update`. |
+
 ## How other skills use it
 
 | Skill | Reads | Writes |
 |---|---|---|
 | `define` | All files before analysis; business rules win over guesses | Business decisions it proposes, as `proposed` |
-| `explore` | Overview, personas, principles, constraints | The user's choice, as `approved` (automatic in `choose`) |
-| `prototype` | Principles, rules, constraints; `approved` decisions in scope | After building: approved decisions in scope → `implemented` |
+| `explore` | Overview, personas, principles, constraints; DESIGN.md | The user's choice, as `approved` (automatic in `choose`); a DESIGN.md change as `proposed` |
+| `prototype` | Principles, rules, constraints, DESIGN.md; `approved` decisions in scope | After building: approved decisions in scope → `implemented` |
 | `handoff` | Decisions in scope | Lists them in the package so developers see the why |
 | `verify` | Decisions in scope | Checked decisions → `verified`; approved deviations are not errors |
+| `mockup`, `review` (critique) | DESIGN.md: references, dos | — |
+| `document`, `sync` | — | `design.py update` after a DS change, when the project has DESIGN.md |
 | every skill that builds, reviews or packages | `rules.py list --app <app> --skill <name>` | — (`review`, `validate` run the rule checks) |
 
-Start of any of these skills: `python3 $C summary` gives the short digest. No folder → the skill works without it and suggests `context` once.
+Start of any of these skills: `python3 $C summary` gives the short digest. No folder → the skill works without it and suggests `context` once. The same for a missing DESIGN.md.
 
 ## Rules
 

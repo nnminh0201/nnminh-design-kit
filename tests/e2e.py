@@ -46,6 +46,8 @@ SELFTESTS = [
     [PY, S / "annotate/scripts/spec_md.py", "--selftest"],
     [PY, S / "document/scripts/catalog.py", "--selftest"],
     [PY, S / "define/scripts/extract_rules.py", "--selftest"],
+    [PY, S / "context/scripts/design.py", "--selftest"],
+    [PY, S / "context/scripts/context.py", "--selftest"],
     ["node", S / "annotate/scripts/capture.js", "--selftest"],
     [PY, S / "mockup/scripts/spec_audit.py", "--selftest"],
     ["node", S / "mockup/scripts/audit_selftest.js"],
@@ -119,6 +121,11 @@ def main():
               [PY, S / "explore/scripts/explore.py", "--help"]):
         run(c, KIT)
     check(True, "--help of every changed script")
+    out = run([PY, S / "context/scripts/design.py", "--help"], KIT)
+    check("confirm" in out, "design.py --help", out)
+    for f in ("templates/CLAUDE.md", "skills/context/SKILL.md", "skills/explore/SKILL.md", "skills/prototype/SKILL.md",
+              "skills/mockup/SKILL.md", "skills/document/SKILL.md", "skills/sync/SKILL.md", "skills/review/SKILL.md"):
+        check("DESIGN.md" in (KIT / f).read_text(encoding="utf-8"), "%s mentions DESIGN.md" % f)
 
     d = Path(tempfile.mkdtemp(prefix="kit-e2e-"))
     print("project:", d)

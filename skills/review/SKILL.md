@@ -27,6 +27,7 @@ Write findings as [references/writing.md](references/writing.md) says, in both m
 - Otherwise: one screen, one flow or an image → critique; one app or more, or anything about the DS → audit.
 - The first line of the reply says the mode, what is reviewed and how to switch: "Critique of Settings > Notifications at 1280 px, light. Say 'audit' for a DS compliance check."
 - A critique that finds DS deviations writes "deviates from the DS" and offers an audit; it does not run one.
+- The project has a DESIGN.md (`paths.design`): the critique reads its `dos` section and `references` rows as extra checklist items ([references/critique.md](references/critique.md), step 2). It never edits it.
 
 Scripts run from the project folder (or take `--project`).
 

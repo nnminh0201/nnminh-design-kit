@@ -24,6 +24,7 @@ Take the first input that applies and say it in the first line of the reply.
 
 1. Read [screens/index.md](screens/index.md). When the screen matches a type, read that file. A screen can match two (a settings page that is mostly a form: `settings` and `form`). The user names a checklist → use that one.
 2. Always: [heuristics-rubric.md](heuristics-rubric.md) (H1–H10, cognitive load).
+   DESIGN.md (`paths.design`) when present: each item of its `dos` section is one more checklist item (code `DM-1`, `DM-2`… in order, status as below); a reference screen of the same type is the comparison for composition. An item still marked `(observed: …)` is unconfirmed: report it as "Nice to have" at most, and say it is unconfirmed. It gives intent only: the DS and the rules in force still win. Missing → continue, suggest `context` once.
 3. When the screen is in the project or rendered in the browser: `<kit>/skills/validate/references/a11y-web.md` (and `a11y-mobile.md` for phone platforms); states and edge data from `<kit>/skills/prototype/references/states-and-edge-data.md`; [motion.md](motion.md) when something moves.
 4. No screen type matches → heuristics and accessibility only; say so in the scope line.
 
