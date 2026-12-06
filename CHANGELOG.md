@@ -15,7 +15,7 @@ Context
 Handoff
 - `handoff.design` (default `true`): `pkg.py finalize` runs `design.py pack` and writes `DESIGN.md` into the package. Only confirmed sections go in (a WARN names each one left out); observed items, comments and links to project files are removed; the token names the sections cite are given with their value (light mode, a WARN when the bundle has none); reference rows keep a Figma link and lose the capture (a WARN names each dropped row); the index is that of the app's DS profile and its `must` rules. With `tokens.json` in the package, the prefixes in the index point to it. No confirmed section, no project file or `handoff.design: false`: nothing is written and a copy from an earlier finalize is removed.
 - `AGENTS.md` lists `DESIGN.md` as the last source (`handoff.agents.srcDesign`): how a part looks when no source above draws it, with reference screens on Figma; never whether a screen, state, message or behaviour exists. Numbering follows the sources that are in the package. References to files in `DESIGN.md` are checked with the others (ERROR).
-- `skills/handoff/SKILL.md` (steps 3 and 10) and `references/package-layout.md` describe the file.
+- `skills/handoff/SKILL.md` (steps 6, 9 and 10) and `references/package-layout.md` describe the file.
 
 Explore, Prototype, Mockup
 - `prototype` and `mockup` (step 6, Design intent) read sections thesis to references of `DESIGN.md` and open at least one reference screen of the same screen type before they build. The DS profile and bundle win on names and values; the rules win over `DESIGN.md`. A missing file is not an error: the skill continues and suggests `context` once.
