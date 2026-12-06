@@ -1070,26 +1070,9 @@ def write_tokens(cfg, pkg, label=""):
     if not b or "://" in b:
         print("WARN:  handoff.tokens is on but ds.json > css.bundle is not a local file: tokens.json not written")
         return
-    css = Path(kitconf.ds_path(cfg, b)).read_text(encoding="utf-8")
-    defs = {}
-    for blk in re.findall(r":root\s*\{(.*?)\}", css, re.S):
-        for name, v in re.findall(r"(--[A-Za-z0-9_-]+)\s*:\s*([^;]+);", blk):
-            defs.setdefault(name, v.strip())
-
-    def resolve(v, depth=0):
-        if depth > 12 or "var(" not in v:
-            return v
-        return re.sub(r"var\((--[A-Za-z0-9_-]+)(?:\s*,\s*([^)]*))?\)",
-                      lambda m: resolve(defs[m.group(1)], depth + 1) if m.group(1) in defs else (m.group(2) or m.group(0)), v)
-
     tk = ds.get("tokens") or {}
     prefixes = list((tk.get("roles") or {}).values()) + list((tk.get("scale") or {}).values()) + list(cfg["handoff"].get("tokensInclude") or [])
-    out = {}
-    for name, v in sorted(defs.items()):
-        if any(name.startswith(x) for x in prefixes):
-            r = resolve(v)
-            if "var(" not in r:
-                out[name] = {"value": r, **({"ref": v} if v != r else {})}
+    out = {name: v for name, v in kitconf.css_tokens(cfg).items() if any(name.startswith(x) for x in prefixes)}
     doc = {"ds": label or ds.get("label", ""), "mode": "light (:root)", "count": len(out),
            "note": "Resolved values; ref is the original definition. Use the token name, never the raw value.", "tokens": out}
     (pkg / "tokens.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")

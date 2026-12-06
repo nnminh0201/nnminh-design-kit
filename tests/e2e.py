@@ -46,6 +46,7 @@ SELFTESTS = [
     [PY, S / "annotate/scripts/spec_md.py", "--selftest"],
     [PY, S / "document/scripts/catalog.py", "--selftest"],
     [PY, S / "define/scripts/extract_rules.py", "--selftest"],
+    [PY, S / "context/scripts/design.py", "--selftest"],
     ["node", S / "annotate/scripts/capture.js", "--selftest"],
     [PY, S / "mockup/scripts/spec_audit.py", "--selftest"],
     ["node", S / "mockup/scripts/audit_selftest.js"],
