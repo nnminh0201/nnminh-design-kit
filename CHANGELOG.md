@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.16.0 · 2026-12-06
+Branches made by agent sessions carried generated names, so a branch list, a pull request list or a merge history said nothing about the work in them. A new kit rule names a branch after the work it carries.
+
+Rules
+- New kit rule `PRC-902` (must, activities `pr`, `commit`): a new branch is named `<type>/<scope>-<task>`. Type `feat`, `fix`, `ds`, `docs`, `rules` or `tool`; scope an app id from `kit.config.json > apps`, or `ds`, `repo`; task 2 to 6 lowercase words without diacritics in the project language, a work item number first. At most 60 characters. A session that was given a generated branch name proposes a name and asks the user before the first push; it never renames a branch that is pushed or has a pull request.
+- Vietnamese title and text in `locales/vi/rules.json` (`rules.kitRule.PRC-902.*`).
+
+Not done on purpose
+- No script checks or renames branches: scripts never push, and a session's branch is renamed only after the user agrees.
+
+Upgrade
+- The rule is listed by `rules.py list --skill pr` (and `commit`); it is not loaded for building skills. A project with its own branch rule adds `overrides: PRC-902` and a reason to it, so `list` shows one rule.
+- Re-export the rules block of `CLAUDE.md` (`rules.py export --format claude --into CLAUDE.md`) to show the rule there.
+- `validation.py status` compares the kit version, so after the update it reports the result as stale until `validate` is run again.
+
+Tests: `rules.py --selftest` (the Vietnamese locale covers every kit rule), `rules.py conflicts`, `tests/e2e.py`.
+
 ## 0.15.0 · 2026-12-06
 Agents built screens with the right tokens that did not look like the product. The DS says which colour, spacing and component to use; nothing said how the product should feel, how dense a page is, what is loud and what is quiet, or which screen to copy for a new one of a known type. In the same way, a developer's agent met the parts nobody designed (an empty state, a smaller viewport, dark mode) and guessed. A new file at the project root, `DESIGN.md`, holds that intent in seven sections, a person confirms each section, and the skills that build, review or hand off a screen read it. It decides how something looks, never whether it exists: a screen, state, message or behaviour still comes from the plan, the decisions and the spec.
 
