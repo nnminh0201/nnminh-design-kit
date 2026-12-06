@@ -86,5 +86,16 @@
   "context.design.draft.run": "Lần kiểm gần nhất:",
   "context.design.draft.figma": "Bảng Figma:",
   "context.design.draft.confirmed": "{by} xác nhận ngày {on}",
-  "context.design.draft.notConfirmed": "chưa xác nhận"
+  "context.design.draft.notConfirmed": "chưa xác nhận",
+  "context.design.pack.header": "> Tạo từ DESIGN.md của dự án ngày {date}. Không sửa ở đây: sửa DESIGN.md của dự án rồi đóng gói lại.",
+  "context.design.pack.tokens": "Giá trị token",
+  "context.design.pack.tokenCols": "| Token | Giá trị (sáng) |\n|---|---|",
+  "context.design.pack.noValue": "- {token}: bundle DS không có giá trị",
+  "context.design.pack.refCols": "| Màn hình | Figma | Thể hiện |",
+  "context.design.pack.values": "Giá trị của các token theo những tiền tố này: `tokens.json` trong gói này.",
+  "context.design.pack.leftOut": "DESIGN.md: mục {sec} chưa được xác nhận: không đưa vào gói",
+  "context.design.pack.refDropped": "DESIGN.md: màn hình tham chiếu {screen} không có link Figma: không đưa vào gói",
+  "context.design.pack.unresolved": "DESIGN.md: token {token} không có giá trị trong bundle DS: đóng gói không kèm giá trị",
+  "context.design.pack.nothing": "chưa có mục nào được xác nhận: không đóng gói DESIGN.md",
+  "context.design.pack.done": "Đã đóng gói: {file} ({n} mục, bỏ {obs} mục observed)"
 }

@@ -86,5 +86,16 @@
   "context.design.draft.run": "Latest validation run:",
   "context.design.draft.figma": "Figma board:",
   "context.design.draft.confirmed": "confirmed by {by} on {on}",
-  "context.design.draft.notConfirmed": "not confirmed"
+  "context.design.draft.notConfirmed": "not confirmed",
+  "context.design.pack.header": "> Generated from the project DESIGN.md on {date}. Do not edit here: change the project DESIGN.md, then pack again.",
+  "context.design.pack.tokens": "Token values",
+  "context.design.pack.tokenCols": "| Token | Value (light) |\n|---|---|",
+  "context.design.pack.noValue": "- {token}: no value in the DS bundle",
+  "context.design.pack.refCols": "| Screen | Figma | Shows |",
+  "context.design.pack.values": "Values of the tokens under these prefixes: `tokens.json` in this package.",
+  "context.design.pack.leftOut": "DESIGN.md: section {sec} is not confirmed: left out of the package",
+  "context.design.pack.refDropped": "DESIGN.md: reference screen {screen} has no Figma link: left out of the package",
+  "context.design.pack.unresolved": "DESIGN.md: token {token} has no value in the DS bundle: packed without a value",
+  "context.design.pack.nothing": "nothing confirmed: no DESIGN.md packed",
+  "context.design.pack.done": "Packed: {file} ({n} section(s), {obs} observed item(s) left out)"
 }

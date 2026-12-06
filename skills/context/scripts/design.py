@@ -19,9 +19,15 @@ Commands:
                       implemented decisions, the chosen direction of each exploration, the validated screens per app
                       (with capture paths and the Figma board link) and the sections now in DESIGN.md. Markdown, or JSON
                       with --json. Writes nothing: the prose is the agent's, to be confirmed by a person.
+  design.py pack [--app <id>] --out <file> [--tokens-json]
+                      Write the self-contained copy for a handoff package: confirmed sections only (WARN for each one left
+                      out), observed items, comments and links to project files removed; the token names the sections cite
+                      with their value (light mode, WARN when the bundle has none); reference rows with a Figma link only
+                      (WARN for each dropped row); the index of the app's DS profile and the must rules of the app, its
+                      prefixes pointing to tokens.json with --tokens-json. No confirmed section: NOTE, nothing written.
   design.py --selftest
 
-The file never holds token values: token names and prefixes only. Never commits, pushes or sends anything.
+The project file never holds token values: token names and prefixes only (the packed copy resolves the cited names). Never commits, pushes or sends anything.
 """
 import argparse
 import contextlib
@@ -63,44 +69,60 @@ def index_block(cfg):
     """Markdown between the markers: per DS profile the token role and scale prefixes, components, patterns and the must
     rules, then the files to read for details. Names only, never a value."""
     profs = kitconf.profiles(cfg) or {None: []}
-    try:
-        rules, _errs = rules_mod.load_rules(cfg)
-    except Exception:   # a broken rule file is reported by rules.py check, not here
-        rules = []
+    rules = _rules(cfg)
     out = []
     for rel, apps in profs.items():
-        ds, ddir = kitconf.read_profile(cfg["_root"], rel) if rel else (None, None)
         if len(profs) > 1:
+            ds = kitconf.read_profile(cfg["_root"], rel)[0] if rel else None
             out += ["### " + ((ds or {}).get("label") or rel or "—"), ""]
-        if ds is None and rel:
-            out += [t(cfg, "context.design.idx.none"), ""]
-        tk = (ds or {}).get("tokens") or {}
-        for key, title in (("roles", "context.design.idx.roles"), ("scale", "context.design.idx.scale")):
-            if tk.get(key):
-                out += [t(cfg, title)] + ["- %s: %s*" % (n, pre) for n, pre in tk[key].items()] + [""]
-        if ds is not None:
-            pcfg = dict(cfg, ds=rel, _ds=ds, _ds_dir=ddir)
-            with contextlib.redirect_stdout(io.StringIO()):   # load_any prints a NOTE when there is no catalog.json
-                cat = catalog.load_any(pcfg, Path(ddir))
-            comps = ["- %s%s" % (c["name"], (" · ." + c["class"]) if c.get("class") else "") for c in cat.get("components") or []]
-            pats = ["- " + p["name"] for p in cat.get("patterns") or []]
-            for lines, title in ((comps, "context.design.idx.components"), (pats, "context.design.idx.patterns")):
-                if lines:
-                    out += [t(cfg, title)] + lines + [""]
-        must, seen = [], set()
-        for app in apps or [None]:
-            for r in rules_mod.resolve(cfg, rules, app=app, severity="must")[0]:
-                if r["id"] not in seen:
-                    seen.add(r["id"])
-                    must.append(r)
-        if must:
-            out += [t(cfg, "context.design.idx.must")] + ["- %s · %s" % (r["id"], r["title"]) for r in sorted(must, key=lambda r: r["id"])] + [""]
+        out += _profile_index(cfg, rules, rel, apps)
+    return "\n".join(out).strip("\n")
+
+
+def _rules(cfg):
+    try:
+        return rules_mod.load_rules(cfg)[0]
+    except Exception:   # a broken rule file is reported by rules.py check, not here
+        return []
+
+
+def _profile_index(cfg, rules, rel, apps, values=None, details=True):
+    """Lines of the index of one DS profile (rel) and the must rules of its apps (None = the project as a whole).
+    values: a line after the token prefixes (where the values are); details: the lines that point to project files."""
+    ds, ddir = kitconf.read_profile(cfg["_root"], rel) if rel else (None, None)
+    out = []
+    if ds is None and rel:
+        out += [t(cfg, "context.design.idx.none"), ""]
+    tk = (ds or {}).get("tokens") or {}
+    for key, title in (("roles", "context.design.idx.roles"), ("scale", "context.design.idx.scale")):
+        if tk.get(key):
+            out += [t(cfg, title)] + ["- %s: %s*" % (n, pre) for n, pre in tk[key].items()] + [""]
+    if values and (tk.get("roles") or tk.get("scale")):
+        out += [values, ""]
+    if ds is not None:
+        pcfg = dict(cfg, ds=rel, _ds=ds, _ds_dir=ddir)
+        with contextlib.redirect_stdout(io.StringIO()):   # load_any prints a NOTE when there is no catalog.json
+            cat = catalog.load_any(pcfg, Path(ddir))
+        comps = ["- %s%s" % (c["name"], (" · ." + c["class"]) if c.get("class") else "") for c in cat.get("components") or []]
+        pats = ["- " + p["name"] for p in cat.get("patterns") or []]
+        for lines, title in ((comps, "context.design.idx.components"), (pats, "context.design.idx.patterns")):
+            if lines:
+                out += [t(cfg, title)] + lines + [""]
+    must, seen = [], set()
+    for app in apps or [None]:
+        for r in rules_mod.resolve(cfg, rules, app=app, severity="must")[0]:
+            if r["id"] not in seen:
+                seen.add(r["id"])
+                must.append(r)
+    if must:
+        out += [t(cfg, "context.design.idx.must")] + ["- %s · %s" % (r["id"], r["title"]) for r in sorted(must, key=lambda r: r["id"])] + [""]
+    if details:
         out.append(t(cfg, "context.design.idx.details"))
         if ds is not None:
             out += [t(cfg, "context.design.idx.detailsDs", ds=rel),
                     t(cfg, "context.design.idx.detailsCatalog", ds=rel, catalog=ds.get("catalog") or "catalog.md")]
         out += [t(cfg, "context.design.idx.detailsRules"), ""]
-    return "\n".join(out).strip("\n")
+    return out
 
 
 def skeleton(cfg):
@@ -457,6 +479,63 @@ def draft_markdown(cfg, m):
     return "\n".join(L).rstrip("\n") + "\n"
 
 
+def _clean(text):
+    """(text, observed lines dropped) of a section body for the package: <!-- --> comments removed (an unclosed one runs to
+    the end), lines carrying (observed: dropped, Markdown links to project files turned into their link text."""
+    text = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.S)
+    lines = text.split("\n")
+    keep = [ln for ln in lines if not OBSERVED.search(ln)]
+    text = LINK.sub(lambda m: m.group(0) if "://" in m.group(3) else m.group(2), "\n".join(keep))
+    return re.sub(r"\n{3,}", "\n\n", text).strip("\n"), len(lines) - len(keep)
+
+
+LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]*)(?:\s+\"[^\"]*\")?\)")
+
+
+def pack(cfg, app, out, has_tokens_json):
+    """Write the self-contained DESIGN.md of a handoff package to out: the confirmed sections only, without observed items,
+    comments or links to project files; the values of the tokens they cite (light mode); reference screens as Figma links;
+    the index of the app's DS profile and the must rules of the app. Nothing is written when no section is confirmed.
+    app None: the project as a whole. Returns {"packed", "sections", "left_out", "observed_dropped", "unresolved", "refs_dropped"}."""
+    acfg = kitconf.for_app(cfg, app) if app else cfg
+    f = design_path(cfg)
+    p = parse(f.read_text(encoding="utf-8")) if f.is_file() else {}
+    res = {"packed": False, "sections": [k for k in KEYS if k in p and p[k]["confirmed"]], "observed_dropped": 0,
+           "unresolved": [], "refs_dropped": []}
+    res["left_out"] = [k for k in KEYS if k not in res["sections"]]
+    if not res["sections"]:
+        return res
+    L = [t(acfg, "context.design.pack.header", date=date.today().isoformat()), "", t(acfg, "context.design.title"), ""]
+    for k in res["sections"]:
+        body, n = _clean(p[k]["body"])
+        res["observed_dropped"] += n
+        if k == "references":
+            prose = "\n".join(ln for ln in body.split("\n") if not ln.strip().startswith("|")).strip("\n")
+            rows = []
+            for screen, _app, _route, fig, _cap, shows in _ref_rows(acfg, body):
+                if "://" in fig:
+                    rows.append("| %s | %s | %s |" % (screen, fig, shows))
+                else:
+                    res["refs_dropped"].append(screen)
+            body = "\n\n".join(x for x in (prose, "\n".join([t(acfg, "context.design.pack.refCols"), "|---|---|---|"] + rows) if rows else "") if x)
+        L += ["## " + t(acfg, "context.design.h." + k), ""] + ([body, ""] if body else [])
+    toks = cited_tokens(acfg, "\n".join(L))
+    if toks:
+        vals = kitconf.css_tokens(acfg)
+        L += ["## " + t(acfg, "context.design.pack.tokens"), "", t(acfg, "context.design.pack.tokenCols")]
+        L += ["| %s | %s |" % (n, vals[n]["value"]) for n in toks if n in vals] + [""]
+        res["unresolved"] = [n for n in toks if n not in vals]
+        L += [t(acfg, "context.design.pack.noValue", token=n) for n in res["unresolved"]] + ([""] if res["unresolved"] else [])
+    L += ["## " + t(acfg, "context.design.h.index"), ""]
+    L += _profile_index(acfg, _rules(cfg), acfg.get("ds"), [app], details=False,
+                        values=t(acfg, "context.design.pack.values") if has_tokens_json else None)
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(L).rstrip("\n") + "\n", encoding="utf-8")
+    res["packed"] = True
+    return res
+
+
 def cmd_init(cfg, a):
     init(cfg)
 
@@ -483,6 +562,16 @@ def cmd_confirm(cfg, a):
 def cmd_draft(cfg, a):
     m = draft_material(cfg)
     print(json.dumps(m, ensure_ascii=False, indent=2) if a.json else draft_markdown(cfg, m), end="\n" if a.json else "")
+
+
+def cmd_pack(cfg, a):
+    r = pack(cfg, a.app, Path(a.out), a.tokens_json)
+    lines = ["WARN: " + t(cfg, "context.design.pack.leftOut", sec=k) for k in r["left_out"]]
+    lines += ["WARN: " + t(cfg, "context.design.pack.refDropped", screen=x) for x in r["refs_dropped"]]
+    lines += ["WARN: " + t(cfg, "context.design.pack.unresolved", token=x) for x in r["unresolved"]]
+    lines.append(t(cfg, "context.design.pack.done", file=a.out, n=len(r["sections"]), obs=r["observed_dropped"]) if r["packed"]
+                 else "NOTE: " + t(cfg, "context.design.pack.nothing"))
+    print("\n".join(lines))
 
 
 def _quiet(fn, *a):
@@ -568,6 +657,7 @@ def selftest():
     shutil.rmtree(d, ignore_errors=True)
     selftest_check()
     selftest_draft()
+    selftest_pack()
     print("design.py selftest OK")
 
 
@@ -725,6 +815,101 @@ def selftest_draft():
     shutil.rmtree(d, ignore_errors=True)
 
 
+def selftest_pack():
+    import shutil
+    d, cfg = _fixture()
+    (d / "kit.config.json").write_text(json.dumps({"ds": "ds/acme", "apps": [{"id": "web", "path": "apps/web"}]}))
+    cfg = load(d)
+    out = d / "pkg" / "DESIGN.md"
+    f = design_path(cfg)
+    # no file, then no confirmed section: nothing packed, nothing written
+    r, _ = _quiet(pack, cfg, "web", out, False)
+    assert r["packed"] is False and not out.exists(), r
+    _quiet(init, cfg)
+    r, _ = _quiet(pack, cfg, "web", out, False)
+    assert r["packed"] is False and not out.exists() and r["left_out"] == list(KEYS), r
+    # thesis and dos confirmed; dos has one observed line; thesis cites a defined token and a typo
+    txt = f.read_text()
+    txt = txt.replace("<!-- kit:design:section thesis -->", "<!-- kit:design:section thesis -->\n\n"
+                      "Calm and dense: `var(--a-bg-primary)` for the one primary action, never --a-bg-typo. Prefix --a-bg- only.\n"
+                      "See [the overview](docs/product-context/product-overview.md) and [Material](https://m3.material.io/x).\n"
+                      "<!-- a note\nover two lines -->\n![home](shots/home.png)")
+    txt = txt.replace("<!-- kit:design:section dos -->", "<!-- kit:design:section dos -->\n\n"
+                      "- One primary button per view.\n- Tables are dense (observed: PRD).")
+    txt = txt.replace("<!-- kit:design:section composition -->", "<!-- kit:design:section composition -->\n\nSecret draft text.")
+    f.write_text(txt)
+    confirm(cfg, "thesis", "Lan", "2026-12-06")
+    confirm(cfg, "dos", "Lan", "2026-12-06")
+    before = f.read_text()
+    r, printed = _quiet(pack, cfg, "web", out, True)
+    s = out.read_text()
+    assert r["packed"] is True and r["sections"] == ["thesis", "dos"] and "composition" in r["left_out"] and r["observed_dropped"] == 1, r
+    assert "(observed:" not in s and "<!--" not in s and "#0066ff" in s and r["unresolved"] == ["--a-bg-typo"], (r, s)
+    assert "tokens.json" in s and BEGIN not in s and END not in s and "Secret draft" not in s and "Tables are dense" not in s, s
+    assert "One primary button per view." in s and "over two lines" not in s, s
+    assert "the overview" in s and "product-overview.md" not in s and "[Material](https://m3.material.io/x)" in s, s
+    assert ".png" not in s and "--a-bg-" in s and "STY-501" in s and ".a-btn" in s and "ds.json" not in s, s
+    assert s.startswith(t(cfg, "context.design.pack.header", date=date.today().isoformat())), s
+    assert s.index(t(cfg, "context.design.h.thesis")) < s.index(t(cfg, "context.design.h.dos")) < s.index(t(cfg, "context.design.pack.tokens")), s
+    assert "| --a-bg-primary | #0066ff |" in s and "--a-bg-typo" in s.split(t(cfg, "context.design.pack.tokens"))[1], s
+    assert "| --a-bg- |" not in s, "a prefix is not a token row"
+    assert f.read_text() == before, "the project file is not changed"
+    # without tokens.json: no pointer to it
+    r, _ = _quiet(pack, cfg, "web", out, False)
+    assert "tokens.json" not in out.read_text(), out.read_text()
+    # a confirmed section whose every line is observed: kept, empty, every line counted
+    txt = f.read_text().replace("<!-- kit:design:section feel -->", "<!-- kit:design:section feel -->\n\nCalm (observed: PRD).\nQuiet (observed: app).")
+    f.write_text(txt)
+    confirm(cfg, "feel", "Lan", "2026-12-06")
+    r, _ = _quiet(pack, cfg, "web", out, False)
+    s = out.read_text()
+    assert r["sections"] == ["feel", "thesis", "dos"] and r["observed_dropped"] == 3 and "Calm (" not in s and "Quiet" not in s, (r, s)
+    assert "## " + t(cfg, "context.design.h.feel") in s, s
+    # references confirmed: a row with Figma is kept (Screen | Figma | Shows), a row without is dropped
+    rows = ("| Screen | App | Route | Figma | Capture | Shows |\n|---|---|---|---|---|---|\n"
+            "| Home | web | / | https://www.figma.com/design/K/x?node-id=1-2 | shots/home.png | the list page |\n"
+            "| Detail | web | /d |  | shots/detail.png | a record |\n")
+    txt = re.sub(r"(<!-- kit:design:section references -->).*?(?=\n## )", lambda m: m.group(1) + "\n\n" + rows, f.read_text(), flags=re.S)
+    f.write_text(txt)
+    confirm(cfg, "references", "Lan", "2026-12-06")
+    r, printed = _quiet(pack, cfg, "web", out, True)
+    s = out.read_text()
+    assert r["refs_dropped"] == ["Detail"] and "figma.com" in s and ".png" not in s and "shots/" not in s, (r, s)
+    assert "| Home | https://www.figma.com/design/K/x?node-id=1-2 | the list page |" in s and "Detail" not in s, s
+    assert t(cfg, "context.design.pack.refCols") in s, s
+    # CLI: one WARN per left-out section, dropped reference and unresolved token
+    _, printed = _quiet(cmd_pack, cfg, argparse.Namespace(app="web", out=str(out), tokens_json=True))
+    warns = [x for x in printed.split("\n") if x.startswith("WARN: ")]
+    assert len(warns) == len(r["left_out"]) + 2 and sum("Detail" in w for w in warns) == 1 and sum("--a-bg-typo" in w for w in warns) == 1, printed
+    assert "tokens.json" in out.read_text() and "NOTE" not in printed, printed
+    # app None: cfg unchanged, rules resolved without an app
+    r, _ = _quiet(pack, cfg, None, out, False)
+    assert r["packed"] and "STY-501" in out.read_text()
+    # vi: every text from the locales
+    for lang in ("en", "vi"):
+        _, printed = _quiet(cmd_pack, dict(cfg, language=lang), argparse.Namespace(app="web", out=str(out), tokens_json=True))
+        assert "context.design" not in printed and "context.design" not in out.read_text(), (lang, printed)
+    assert t("vi", "context.design.pack.header", date="x") != t("en", "context.design.pack.header", date="x")
+    # nothing confirmed through the CLI: a NOTE, no file
+    out2 = d / "pkg2" / "DESIGN.md"
+    f.write_text(re.sub(r"<!-- kit:design:confirmed .*?-->\n", "", f.read_text()))
+    _, printed = _quiet(cmd_pack, cfg, argparse.Namespace(app="web", out=str(out2), tokens_json=False))
+    assert printed.strip().split("\n")[-1] == "NOTE: " + t(cfg, "context.design.pack.nothing") and not out2.exists(), printed
+    # the index of the app's own profile only, with must rules of that app
+    (d / "ds" / "mob").mkdir()
+    (d / "ds" / "mob" / "ds.json").write_text(json.dumps({"name": "mob", "label": "Acme Mobile", "tokens": {"roles": {"fg": "--m-fg-"}}}))
+    (d / "kit.config.json").write_text(json.dumps({"ds": "ds/acme", "apps": [{"id": "web", "path": "apps/web"}, {"id": "mob", "path": "apps/mob", "ds": "ds/mob"}]}))
+    cm = load(d)
+    confirm(cm, "dos", "Lan", "2026-12-06")
+    _quiet(pack, cm, "mob", out, False)
+    s = out.read_text()
+    assert "--m-fg-" in s and "--a-bg-" not in s and "STY-501" not in s and "### " not in s, s
+    _quiet(pack, cm, "web", out, False)
+    s = out.read_text()
+    assert "--a-bg-" in s and "--m-fg-" not in s and "STY-501" in s, s
+    shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
     if "--selftest" in sys.argv:
         selftest()
@@ -741,9 +926,14 @@ def main():
     c.add_argument("--on", help="date YYYY-MM-DD (default: today)")
     d = sub.add_parser("draft", help="print the material to draft DESIGN.md from (writes nothing)")
     d.add_argument("--json", action="store_true", help="JSON instead of Markdown")
+    k = sub.add_parser("pack", help="write the self-contained DESIGN.md of a handoff package (confirmed sections only)")
+    k.add_argument("--app", help="app id of the package (default: the project as a whole)")
+    k.add_argument("--out", required=True, help="file to write")
+    k.add_argument("--tokens-json", action="store_true", help="the package has tokens.json: point the token prefixes to it")
     a = ap.parse_args()
     cfg = load()
-    {"init": cmd_init, "update": cmd_update, "check": cmd_check, "confirm": cmd_confirm, "draft": cmd_draft}[a.cmd](cfg, a)
+    {"init": cmd_init, "update": cmd_update, "check": cmd_check, "confirm": cmd_confirm, "draft": cmd_draft,
+     "pack": cmd_pack}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":
