@@ -86,9 +86,10 @@ def _rules(cfg):
         return []
 
 
-def _profile_index(cfg, rules, rel, apps, values=None, details=True):
+def _profile_index(cfg, rules, rel, apps, values=None, details=True, must_note=None):
     """Lines of the index of one DS profile (rel) and the must rules of its apps (None = the project as a whole).
-    values: a line after the token prefixes (where the values are); details: the lines that point to project files."""
+    values: a line after the token prefixes (where the values are); details: the lines that point to project files;
+    must_note: a line under a non-empty must list."""
     ds, ddir = kitconf.read_profile(cfg["_root"], rel) if rel else (None, None)
     out = []
     if ds is None and rel:
@@ -116,6 +117,7 @@ def _profile_index(cfg, rules, rel, apps, values=None, details=True):
                 must.append(r)
     if must:
         out += [t(cfg, "context.design.idx.must")] + ["- %s · %s" % (r["id"], r["title"]) for r in sorted(must, key=lambda r: r["id"])] + [""]
+        out += [must_note, ""] if must_note else []
     if details:
         out.append(t(cfg, "context.design.idx.details"))
         if ds is not None:
@@ -536,19 +538,22 @@ def _observed_span(lines, i):
 
 
 def _clean(text):
-    """(text, observed marks dropped) of a section body for the package: <!-- --> comments removed (an unclosed one runs
+    """(text, observed marks dropped, the first 60 characters of each dropped item) of a section body for the package: <!-- --> comments removed (an unclosed one runs
     to the end), every item carrying (observed: dropped whole (see _observed_span), Markdown links to project files turned
     into their link text."""
     text = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.S)
     lines = text.split("\n")
-    gone = set()
+    gone, items = set(), []
     for i, ln in enumerate(lines):
         if i not in gone and OBSERVED.search(ln):
-            gone.update(range(*_observed_span(lines, i)))
+            a, b = _observed_span(lines, i)
+            gone.update(range(a, b))
+            txt = " ".join(x.strip() for x in lines[a:b] if x.strip())
+            items.append(txt if len(txt) <= 60 else txt[:60].rstrip() + "…")
     keep = [ln for i, ln in enumerate(lines) if i not in gone]
     dropped = sum(len(OBSERVED.findall(lines[i])) for i in gone)
     text = LINK.sub(lambda m: m.group(0) if "://" in m.group(3) else m.group(2), "\n".join(keep))
-    return re.sub(r"\n{3,}", "\n\n", text).strip("\n"), dropped
+    return re.sub(r"\n{3,}", "\n\n", text).strip("\n"), dropped, items
 
 
 def _figma_link(cell):
@@ -571,16 +576,21 @@ def _is_pack(path):
 LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]*)(?:\s+\"[^\"]*\")?\)")
 
 
+BUILD_SKILLS = {"prototype", "mockup", "explore", "review", "validate"}   # the must rules a packed copy lists: these or no skill
+
+
 def pack(cfg, app, out, has_tokens_json):
     """Write the self-contained DESIGN.md of a handoff package to out: the confirmed sections only, without observed items,
     comments or links to project files; the values of the tokens they cite (light mode); reference screens as Figma links;
     the index of the app's DS profile and the must rules of the app. Nothing is written when no section is confirmed, and an earlier
-    copy at out (first line = the pack header) is removed. app None: the project as a whole. Returns {"packed", "sections", "left_out", "observed_dropped", "unresolved", "refs_dropped", "removed"}."""
+    copy at out (first line = the pack header) is removed. app None: the project as a whole. Returns {"packed", "sections", "left_out", "observed_dropped", "observed_items": [(key, text)], "unresolved", "refs_dropped",
+    "removed"}. ValueError (nothing written): out is the project DESIGN.md, or a file there is not a packed copy. The must
+    rules listed are those with no skill or one of BUILD_SKILLS, with a note that they never decide whether something exists."""
     acfg = kitconf.for_app(cfg, app) if app else cfg
     f = design_path(cfg)
     p = parse(f.read_text(encoding="utf-8")) if f.is_file() else {}
     res = {"packed": False, "sections": [k for k in KEYS if k in p and p[k]["confirmed"]], "observed_dropped": 0,
-           "unresolved": [], "refs_dropped": []}
+           "observed_items": [], "unresolved": [], "refs_dropped": []}
     res["left_out"] = [k for k in KEYS if k not in res["sections"]]
     res["removed"] = False
     if not res["sections"]:
@@ -588,11 +598,17 @@ def pack(cfg, app, out, has_tokens_json):
             Path(out).unlink()
             res["removed"] = True
         return res
+    out = Path(out)
+    if out.resolve() == f.resolve():
+        raise ValueError(t(acfg, "context.design.pack.sameFile", file=out))
+    if out.exists() and not _is_pack(out):
+        raise ValueError(t(acfg, "context.design.pack.foreign", file=out))
     L = [t(acfg, "context.design.pack.header", date=date.today().isoformat()), "", t(acfg, "context.design.title"), ""]
     for k in res["sections"]:
         body = re.split(r"^(?:<!-- kit:design:section \w+ -->|%s)\s*$" % re.escape(BEGIN), p[k]["body"], maxsplit=1, flags=re.M)[0]
-        body, n = _clean(body)   # above: an anchor (or the index) without its heading still ends the section
+        body, n, items = _clean(body)   # above: an anchor (or the index) without its heading still ends the section
         res["observed_dropped"] += n
+        res["observed_items"] += [(k, x) for x in items]
         if k == "references":
             prose = "\n".join(ln for ln in body.split("\n") if not ln.strip().startswith("|")).strip("\n")
             rows = []
@@ -611,9 +627,9 @@ def pack(cfg, app, out, has_tokens_json):
         res["unresolved"] = [n for n in toks if n not in vals]
         L += [t(acfg, "context.design.pack.noValue", token=n) for n in res["unresolved"]] + ([""] if res["unresolved"] else [])
     L += ["## " + t(acfg, "context.design.h.index"), ""]
-    L += _profile_index(acfg, _rules(cfg), acfg.get("ds"), [app], details=False,
+    rules = [r for r in _rules(cfg) if not r.get("skills") or "*" in r["skills"] or set(r["skills"]) & BUILD_SKILLS]
+    L += _profile_index(acfg, rules, acfg.get("ds"), [app], details=False, must_note=t(acfg, "context.design.pack.mustNote"),
                         values=t(acfg, "context.design.pack.values") if has_tokens_json else None)
-    out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(L).rstrip("\n") + "\n", encoding="utf-8")
     res["packed"] = True
@@ -651,6 +667,7 @@ def cmd_draft(cfg, a):
 def pack_report(cfg, r, out):
     """The WARN / NOTE / done lines for a pack() result (shared by `design.py pack` and `pkg.py finalize`)."""
     lines = ["WARN: " + t(cfg, "context.design.pack.leftOut", sec=k) for k in r["left_out"]]
+    lines += ["WARN: " + t(cfg, "context.design.pack.observedItem", sec=k, text=x) for k, x in r.get("observed_items") or []]
     lines += ["WARN: " + t(cfg, "context.design.pack.refDropped", screen=x) for x in r["refs_dropped"]]
     lines += ["WARN: " + t(cfg, "context.design.pack.unresolved", token=x) for x in r["unresolved"]]
     lines.append(t(cfg, "context.design.pack.done", file=out, n=len(r["sections"]), obs=r["observed_dropped"]) if r["packed"]
@@ -660,7 +677,12 @@ def pack_report(cfg, r, out):
 
 
 def cmd_pack(cfg, a):
-    print("\n".join(pack_report(cfg, pack(cfg, a.app, Path(a.out), a.tokens_json), a.out)))
+    try:
+        r = pack(cfg, a.app, Path(a.out), a.tokens_json)
+    except ValueError as e:
+        print("ERROR: %s" % e)
+        sys.exit(1)
+    print("\n".join(pack_report(cfg, r, a.out)))
 
 
 def _quiet(fn, *a):
@@ -943,6 +965,43 @@ def selftest_pack():
     assert "| --a-bg-primary | #0066ff |" in s and "--a-bg-typo" in s.split(t(cfg, "context.design.pack.tokens"))[1], s
     assert "| --a-bg- |" not in s, "a prefix is not a token row"
     assert f.read_text() == before, "the project file is not changed"
+    # F1: never overwrite the project file or a file that is not a packed copy; our own copy is overwritten
+    for bad in (f, d / "pkg" / "FOREIGN.md"):
+        if bad != f:
+            bad.write_text("# Someone else's notes\n")
+        keep = bad.read_text()
+        try:
+            pack(cfg, "web", bad, False)
+            raise AssertionError("no ValueError for %s" % bad)
+        except ValueError as e:
+            assert str(bad.name) in str(e) or "DESIGN.md" in str(e), e
+        assert bad.read_text() == keep, "nothing written"
+        try:
+            _quiet(cmd_pack, cfg, argparse.Namespace(app="web", out=str(bad), tokens_json=False))
+            raise AssertionError("no exit")
+        except SystemExit as e:
+            assert e.code == 1
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            cmd_pack(cfg, argparse.Namespace(app="web", out=str(f), tokens_json=False))
+        except SystemExit:
+            pass
+    assert buf.getvalue().startswith("ERROR: ") and "context.design" not in buf.getvalue(), buf.getvalue()
+    assert (d / "pkg" / "FOREIGN.md").read_text() == "# Someone else's notes\n" and parse(f.read_text())["thesis"]["confirmed"]
+    # F3: the packed must rules: kit-wide rules and rules for the building skills; a note under the list
+    (d / "ds" / "acme" / "rules" / "STY-502-share.md").write_text(
+        "---\nid: STY-502\ntitle: Share links expire\ncategory: styling\nlayer: ds\napplies_to: []\nskills: [share]\nseverity: must\n"
+        "status: active\nsince: 2026-12-01\n---\n\nShare links expire.\n")
+    (d / "ds" / "acme" / "rules" / "STY-503-proto.md").write_text(
+        "---\nid: STY-503\ntitle: Dense tables\ncategory: styling\nlayer: ds\napplies_to: []\nskills: [prototype]\nseverity: must\n"
+        "status: active\nsince: 2026-12-01\n---\n\nDense tables.\n")
+    _quiet(pack, cfg, "web", out, False)
+    s = out.read_text()
+    assert "STY-501" in s and "STY-503" in s and "STY-502" not in s and "STY-502" in index_block(cfg), s
+    assert t(cfg, "context.design.pack.mustNote") in s and s.index(t(cfg, "context.design.idx.must")) < s.index(t(cfg, "context.design.pack.mustNote")), s
+    for x in ("STY-502-share.md", "STY-503-proto.md"):
+        (d / "ds" / "acme" / "rules" / x).unlink()
     # without tokens.json: no pointer to it
     r, _ = _quiet(pack, cfg, "web", out, False)
     assert "tokens.json" not in out.read_text(), out.read_text()
@@ -969,7 +1028,7 @@ def selftest_pack():
     # CLI: one WARN per left-out section, dropped reference and unresolved token
     _, printed = _quiet(cmd_pack, cfg, argparse.Namespace(app="web", out=str(out), tokens_json=True))
     warns = [x for x in printed.split("\n") if x.startswith("WARN: ")]
-    assert len(warns) == len(r["left_out"]) + 2 and sum("Detail" in w for w in warns) == 1 and sum("--a-bg-typo" in w for w in warns) == 1, printed
+    assert len(warns) == len(r["left_out"]) + len(r["observed_items"]) + 2 and sum("Detail" in w for w in warns) == 1 and sum("--a-bg-typo" in w for w in warns) == 1, printed
     assert "tokens.json" in out.read_text() and "NOTE" not in printed, printed
     # app None: cfg unchanged, rules resolved without an app
     r, _ = _quiet(pack, cfg, None, out, False)
@@ -994,6 +1053,15 @@ def selftest_pack():
         assert gone not in s, (gone, s)
     for kept in ("- Lists are calm.\n- Forms are short.", "Kept paragraph.", "### Kept heading\n\nKept text."):
         assert kept in s, (kept, s)
+    # F4: each dropped observed item is named, with its section
+    items = [x for x in r["observed_items"] if x[0] == "patterns"]
+    assert [x[1][:18] for x in items] == ["- Tables are dense", "- Buttons are flat", "A paragraph that s", "### Spacing (obser"], items
+    assert all(len(x[1]) <= 61 for x in r["observed_items"]) and ("feel", "Calm (observed: PRD). Quiet (observed: app).") in r["observed_items"], r
+    assert len(r["observed_items"]) == 6 and r["observed_dropped"] == 7, r
+    rep = pack_report(cfg, r, out)
+    named = [x for x in rep if x.startswith("WARN: ") and t(cfg, "context.design.pack.observedItem", sec="patterns", text="").split("{")[0][:20] in x]
+    assert sum(1 for x in rep if "patterns" in x and "Tables are dense" in x) == 1 and sum("### Spacing" in x for x in rep) == 1, rep
+    assert len([x for x in rep if x.startswith("WARN: ")]) == len(r["left_out"]) + len(r["refs_dropped"]) + len(r["unresolved"]) + 6, rep
     # references: a non-Figma URL in the Figma cell is dropped; a Markdown link to Figma is kept
     rows2 = ("| Screen | App | Route | Figma | Capture | Shows |\n|---|---|---|---|---|---|\n"
              "| Shot | web | /s | https://cdn.example.com/shots/a.png |  | a shot |\n"
@@ -1011,6 +1079,7 @@ def selftest_pack():
     out.write_text("# Someone else's DESIGN.md\n")
     r, _ = _quiet(pack, cfg, "web", out, False)
     assert r["packed"] is False and out.read_text() == "# Someone else's DESIGN.md\n"
+    out.unlink()
     # nothing confirmed through the CLI: a NOTE, no file
     out2 = d / "pkg2" / "DESIGN.md"
     _, printed = _quiet(cmd_pack, cfg, argparse.Namespace(app="web", out=str(out2), tokens_json=False))

@@ -98,5 +98,9 @@
   "context.design.pack.unresolved": "DESIGN.md: token {token} không có giá trị trong bundle DS: đóng gói không kèm giá trị",
   "context.design.pack.nothing": "chưa có mục nào được xác nhận: không đóng gói DESIGN.md",
   "context.design.pack.done": "Đã đóng gói: {file} ({n} mục, bỏ {obs} mục observed)",
-  "context.design.pack.removedOld": "(đã xoá bản đóng gói trước: {file})"
+  "context.design.pack.removedOld": "(đã xoá bản đóng gói trước: {file})",
+  "context.design.pack.sameFile": "{file} là DESIGN.md của dự án: pack ghi một bản cho gói, hãy chọn --out khác",
+  "context.design.pack.foreign": "{file} đã có và không phải bản do design.py pack ghi: không ghi đè (dời nó đi hoặc chọn --out khác)",
+  "context.design.pack.mustNote": "Các quy tắc này quy định cách prototype được dựng. Một màn hình, trạng thái, thông báo hay hành vi có hay không vẫn chỉ do spec, anatomy, prototype hoặc gaps.md quyết định.",
+  "context.design.pack.observedItem": "DESIGN.md: mục {sec}: bỏ một ý observed: {text}"
 }

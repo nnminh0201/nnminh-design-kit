@@ -238,7 +238,7 @@ def css_tokens(cfg):
     css = f.read_text(encoding="utf-8")
     defs = {}
     for blk in re.findall(r":root\s*\{(.*?)\}", css, re.S):
-        for name, v in re.findall(r"(--[A-Za-z0-9_-]+)\s*:\s*([^;]+);", blk):
+        for name, v in re.findall(r"(--[A-Za-z0-9_-]+)\s*:\s*([^;}]+?)\s*(?:;|$)", blk):   # the last one may have no ;
             defs.setdefault(name, v.strip())
 
     def resolve(v, depth=0):
@@ -1122,6 +1122,10 @@ def selftest():
     tk = css_tokens(ct)
     assert tk["--a-bg-primary"] == {"value": "#0066ff", "ref": "var(--a-color-blue-500)"} and tk["--a-color-blue-500"] == {"value": "#0066ff"}, tk
     assert "--a-bg-bad" not in tk, "an unresolved var() is left out"
+    (d / "ds" / "tk" / "dist" / "min.css").write_text(":root{--a-bg-primary:#0066ff;--a-num-sp-8:8px}:root{--a-x:1px;\n}")
+    ct["_ds"]["css"]["bundle"] = "dist/min.css"
+    tk = css_tokens(ct)
+    assert tk == {"--a-bg-primary": {"value": "#0066ff"}, "--a-num-sp-8": {"value": "8px"}, "--a-x": {"value": "1px"}}, "minified: the last property has no ;"
     ct["_ds"]["css"]["bundle"] = "https://cdn.example.com/acme.css"
     assert css_tokens(ct) == {}, "a URL bundle: no tokens"
     assert DEFAULTS["paths"]["design"] == "DESIGN.md" and DEFAULTS["handoff"]["design"] is True, "design defaults"

@@ -98,5 +98,9 @@
   "context.design.pack.unresolved": "DESIGN.md: token {token} has no value in the DS bundle: packed without a value",
   "context.design.pack.nothing": "nothing confirmed: no DESIGN.md packed",
   "context.design.pack.done": "Packed: {file} ({n} section(s), {obs} observed item(s) left out)",
-  "context.design.pack.removedOld": "(removed the earlier copy {file})"
+  "context.design.pack.removedOld": "(removed the earlier copy {file})",
+  "context.design.pack.sameFile": "{file} is the project DESIGN.md: pack writes a copy for a package, give another --out",
+  "context.design.pack.foreign": "{file} exists and is not a copy written by design.py pack: not overwritten (move it aside or choose another --out)",
+  "context.design.pack.mustNote": "These rules govern how the prototype was built. Whether a screen, state, message or behaviour exists still comes only from the spec, anatomy, prototype or gaps.md.",
+  "context.design.pack.observedItem": "DESIGN.md: section {sec}: observed item left out: {text}"
 }

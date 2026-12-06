@@ -1057,7 +1057,7 @@ def agents(cfg, pkg, pc, archived, label=None):
             L.append(t(cfg, "handoff.agents.srcTokens", n=n, ds=label or "—"))
         n += 1
         L.append(t(cfg, "handoff.agents.srcProto", n=n))
-        if has("DESIGN.md"):   # last source: how a part looks when no source above draws it, never whether it exists
+        if has("DESIGN.md") and design._is_pack(pkg / "DESIGN.md"):   # last source: how a part looks when no source above draws it, never whether it exists
             n += 1
             L.append(t(cfg, "handoff.agents.srcDesign", n=n))
         L += ["", t(cfg, "handoff.agents.buildRules")]
@@ -1093,13 +1093,18 @@ def write_tokens(cfg, pkg, label=""):
 def pack_design(cfg, pkg, pc):
     """handoff.design: DESIGN.md in the package, packed from the project's DESIGN.md (confirmed sections only). True when
     pkg/DESIGN.md is there after the call. No project file, handoff.design false or nothing confirmed: nothing is written
-    and an earlier packed copy is removed (it must not ship content the project no longer stands behind)."""
+    and an earlier packed copy is removed (it must not ship content the project no longer stands behind). A pkg/DESIGN.md
+    that is not a packed copy is never overwritten: WARN, False."""
     out = pkg / "DESIGN.md"
     if not cfg["handoff"].get("design", True) or not design.design_path(cfg).is_file():
         if out.is_file() and design._is_pack(out):
             out.unlink()
         return False
-    r = design.pack(cfg, pc.get("app") or None, out, (pkg / "tokens.json").is_file())
+    try:
+        r = design.pack(cfg, pc.get("app") or None, out, (pkg / "tokens.json").is_file())
+    except ValueError as e:   # pkg/DESIGN.md is not a packed copy: it is kept, and not listed in AGENTS.md
+        print("WARN: %s" % e)
+        return False
     print("\n".join(design.pack_report(cfg, r, out)))
     return r["packed"]
 
@@ -1507,6 +1512,14 @@ def selftest_build():
     assert "DESIGN.md" not in ag_src()
     quiet(design.confirm, cfg, "thesis", "Lan", "2026-12-06")
     assert pd() is True and (pkg / "DESIGN.md").is_file(), "set-up for the next case"
+    (pkg / "DESIGN.md").write_text("# Developer notes\n")   # a file that is not a packed copy is never overwritten
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = pack_design(cfg, pkg, pcd)
+    assert ok is False and (pkg / "DESIGN.md").read_text() == "# Developer notes\n" and buf.getvalue().startswith("WARN: "), buf.getvalue()
+    assert "DESIGN.md" not in ag_src(), "no AGENTS.md line for a file pack did not write"
+    (pkg / "DESIGN.md").unlink()
+    assert pd() is True
     f.unlink()
     assert pd() is False and not (pkg / "DESIGN.md").exists(), "no project DESIGN.md: nothing, an earlier copy removed"
     # write_tokens: a local css.bundle that is missing writes nothing (WARN), the same as a URL bundle
