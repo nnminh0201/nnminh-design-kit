@@ -70,6 +70,7 @@
   "context.design.confirm.badKey": "unknown section {sec} (one of: {keys})",
   "context.design.confirm.noBy": "--by needs the name of the person who confirms",
   "context.design.confirm.badBy": "the name must not contain a line break or -->",
+  "context.design.confirm.badOn": "the date must be YYYY-MM-DD, got: {on}",
   "context.design.confirm.noFile": "{file} not found (run design.py init)",
   "context.design.confirm.noAnchor": "{file} has no anchor for section {sec}"
 }

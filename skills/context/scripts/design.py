@@ -177,6 +177,13 @@ def confirm(cfg, key, by, on=None):
         raise ValueError(t(cfg, "context.design.confirm.noBy"))
     if "\n" in by or "\r" in by or "-->" in by:
         raise ValueError(t(cfg, "context.design.confirm.badBy"))
+    on = date.today().isoformat() if on is None else on
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", on):
+        raise ValueError(t(cfg, "context.design.confirm.badOn", on=on))
+    try:
+        date.fromisoformat(on)
+    except ValueError:
+        raise ValueError(t(cfg, "context.design.confirm.badOn", on=on)) from None
     f = design_path(cfg)
     rel = f.relative_to(cfg["_root"]).as_posix()
     if not f.is_file():
@@ -185,7 +192,7 @@ def confirm(cfg, key, by, on=None):
     i = next((n for n, ln in enumerate(lines) if (ANCHOR.match(ln) or [0, None])[1] == key), None)
     if i is None:
         raise ValueError(t(cfg, "context.design.confirm.noAnchor", sec=key, file=rel))
-    line = "<!-- kit:design:confirmed %s by %s on %s -->" % (key, by, on or date.today().isoformat())
+    line = "<!-- kit:design:confirmed %s by %s on %s -->" % (key, by, on)
     j = next((n for n in range(i + 1, len(lines)) if lines[n].strip()), None)
     if j is not None and (CONFIRM.match(lines[j]) or [0, None])[1] == key:
         lines[j] = line
@@ -316,7 +323,7 @@ def cmd_confirm(cfg, a):
     except ValueError as e:
         print("ERROR: %s" % e)
         sys.exit(1)
-    print(t(cfg, "context.design.confirm.done", sec=a.key, by=a.by.strip(), on=a.on or date.today().isoformat()))
+    print(t(cfg, "context.design.confirm.done", sec=a.key, by=a.by.strip(), on=date.today().isoformat() if a.on is None else a.on))
 
 
 def _quiet(fn, *a):
@@ -423,7 +430,9 @@ def selftest_check():
     assert txt.count("kit:design:confirmed thesis") == 1 and parse(txt)["thesis"]["confirmed"]["by"] == "Minh"
     assert parse(txt)["thesis"]["confirmed"]["on"] == __import__("datetime").date.today().isoformat()
     assert "<!-- kit:design:section thesis -->\n<!-- kit:design:confirmed thesis by Minh on " in txt, "directly under the anchor"
-    for bad in (("thesis", ""), ("thesis", "  "), ("nope", "Lan"), ("thesis", "a --> b")):
+    for bad in (("thesis", "", None), ("thesis", "  ", None), ("nope", "Lan", None), ("thesis", "a --> b", None),
+                ("thesis", "Lan", "6 Dec 2026"), ("thesis", "Lan", "x --> <!-- y"), ("thesis", "Lan", "20261206"),
+                ("thesis", "Lan", "2026-13-40"), ("thesis", "Lan", "")):
         try:
             confirm(cfg, *bad)
             raise AssertionError("no ValueError for %r" % (bad,))

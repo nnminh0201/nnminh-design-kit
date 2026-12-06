@@ -70,6 +70,7 @@
   "context.design.confirm.badKey": "mục {sec} không có (chọn một trong: {keys})",
   "context.design.confirm.noBy": "--by cần tên người xác nhận",
   "context.design.confirm.badBy": "tên không được chứa xuống dòng hoặc -->",
+  "context.design.confirm.badOn": "ngày phải theo dạng YYYY-MM-DD, nhận được: {on}",
   "context.design.confirm.noFile": "không thấy {file} (chạy design.py init)",
   "context.design.confirm.noAnchor": "{file} không có neo của mục {sec}"
 }
