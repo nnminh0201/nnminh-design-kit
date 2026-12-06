@@ -1,6 +1,6 @@
 # DESIGN.md: design intent for the designer's and the developer's agents
 
-Status: draft, waiting for the owner's approval.
+Status: draft, waiting for the owner's approval. Open question on states answered by the owner on 2026-12-06 (DESIGN.md decides look, not existence).
 
 ## Intent and why
 Two agents build screens that use the right tokens and components but do not look like the product:
@@ -81,7 +81,8 @@ New `skills/context/scripts/design.py`:
 
 ### Handoff
 - New `handoff.design` (default `true`): when the project has DESIGN.md, `pkg.py finalize` runs `design.py pack` into the package root `DESIGN.md`.
-- `AGENTS.md` in the package: the build sources gain a line, after the existing ones: for parts the spec and anatomy do not cover (a screen, state, viewport or mode the prototype does not show), follow `DESIGN.md` and its reference screens; still not answerable → `gaps.md`, never guess. Spec and anatomy win over DESIGN.md where they speak.
+- `AGENTS.md` in the package: the build sources gain a line, after the existing ones: DESIGN.md decides **how** something looks, never **whether** it exists (owner's decision, 2026-12-06). Whether a screen, state, message or behaviour exists still comes only from the spec, anatomy, prototype or a BA answer in `gaps.md`; the 0.14.0 "do not invent" rules (`handoff.agents.buildRules`) stay as they are. Once something exists and has no design (a state the spec names but does not draw, a viewport or mode the prototype does not show), build it by DESIGN.md and its reference screens. Spec and anatomy win over DESIGN.md where they speak.
+- Section 5 of the project DESIGN.md ("Beyond the prototype") is worded the same way: rules for how undrawn states look, not a list of states every screen must have.
 - File reference checks include the package DESIGN.md. Reference screens point to Figma or to routes in the package prototype; a reference outside the package becomes its Figma link or is dropped with a WARN.
 
 ### Config, locales, docs, version
