@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.15.0 · 2026-12-06
+Agents built screens with the right tokens that did not look like the product. The DS says which colour, spacing and component to use; nothing said how the product should feel, how dense a page is, what is loud and what is quiet, or which screen to copy for a new one of a known type. In the same way, a developer's agent met the parts nobody designed (an empty state, a smaller viewport, dark mode) and guessed. A new file at the project root, `DESIGN.md`, holds that intent in seven sections, a person confirms each section, and the skills that build, review or hand off a screen read it. It decides how something looks, never whether it exists: a screen, state, message or behaviour still comes from the plan, the decisions and the spec.
+
+Context
+- New `skills/context/scripts/design.py` (`--help` lists the commands). `init` writes `DESIGN.md` (`paths.design`, default `DESIGN.md`) in the project language and never overwrites. Sections, in order: `feel`, `thesis`, `composition`, `patterns`, `beyond` (what was not designed), `dos`, `references` (3 to 6 reference screens, one table row each). Below them, a generated index between `kit:design:begin` and `kit:design:end` markers.
+- `update` rewrites only that index, from the DS profile(s), the catalogue and the `must` rules; the rest of the file is not touched. `check` reports ERROR (exit 1) for a missing marker or section anchor; WARN for a stale index, a file over 50 KB, prompts left, a cited token the DS bundle does not define, a reference row with a missing Capture path or an unknown App; NOTE for sections nobody confirmed, observed items, and reference rows outside 3 to 6.
+- `confirm <key> --by "<name>" [--on YYYY-MM-DD]` writes the confirmation line under the section. Only a person confirms; the skill says to use the name the person gave, never "team" or the agent. A confirmed section changes only after a named person approves a decision (`decisions.py add`, then `set <id> approved --by`); the section cites the decision id and is confirmed again.
+- `draft [--json]` prints the material to draft from, and writes nothing: the context files, approved and implemented decisions, the chosen direction of each exploration, the validated screens per app with capture paths and the Figma board link, and the sections now in the file. A decision file or screen that cannot be read is reported and skipped. The prose is the agent's; anything inferred is marked `(observed: <source>)` until a person confirms it.
+- `context.py init` also writes `DESIGN.md`; `context.py check` includes the `design.py check` lines and counts its errors; `context.py summary` ends with one line ("DESIGN.md: n/7 sections confirmed, w warnings", or "none"). A project with no `DESIGN.md` gets one NOTE and no error.
+- `kitconf.css_tokens(cfg)`: the resolved `:root` custom properties of the DS bundle (light mode, `var()` chains followed, unresolved ones left out). `handoff.tokens` now uses it; with a local `css.bundle` file that is missing it prints a WARN and writes no `tokens.json`.
+- Texts in `locales/en/context.json` and `locales/vi/context.json` (`context.design.*`).
+
+Handoff
+- `handoff.design` (default `true`): `pkg.py finalize` runs `design.py pack` and writes `DESIGN.md` into the package. Only confirmed sections go in (a WARN names each one left out); observed items, comments and links to project files are removed; the token names the sections cite are given with their value (light mode, a WARN when the bundle has none); reference rows keep a Figma link and lose the capture (a WARN names each dropped row); the index is that of the app's DS profile and its `must` rules. With `tokens.json` in the package, the prefixes in the index point to it. No confirmed section, no project file or `handoff.design: false`: nothing is written and a copy from an earlier finalize is removed.
+- `AGENTS.md` lists `DESIGN.md` as the last source (`handoff.agents.srcDesign`): how a part looks when no source above draws it, with reference screens on Figma; never whether a screen, state, message or behaviour exists. Numbering follows the sources that are in the package. References to files in `DESIGN.md` are checked with the others (ERROR).
+- `skills/handoff/SKILL.md` (steps 3 and 10) and `references/package-layout.md` describe the file.
+
+Explore, Prototype, Mockup
+- `prototype` and `mockup` (step 6, Design intent) read sections thesis to references of `DESIGN.md` and open at least one reference screen of the same screen type before they build. The DS profile and bundle win on names and values; the rules win over `DESIGN.md`. A missing file is not an error: the skill continues and suggests `context` once.
+- `explore` reads it before drafting directions. When the chosen direction changes the composition or adds a pattern it describes, `explore` proposes the change as a `proposed` decision and tells the user which section it touches; it never edits `DESIGN.md`.
+
+Document, Sync
+- After a DS change, `document` and `sync` (when the DS layer is replaced, react and vue included) run `design.py update`, then `design.py check`, and put its WARN lines in the report, such as a token the bundle no longer defines. They never edit a confirmed section.
+
+Review
+- The critique (`review` > `references/critique.md`, step 2) adds each item of the `dos` section as a checklist item (`DM-1`, `DM-2`…) and uses a reference screen of the same type as the comparison for composition. An item still marked `(observed: …)` is unconfirmed: it is a "Nice to have" at most and says it is unconfirmed. `review` never edits `DESIGN.md`.
+
+Config: `paths.design` (default `DESIGN.md`) and `handoff.design` (default `true`), checked by `kitconf.py` and documented in `docs/config.md`, which also lists `DESIGN.md` in the files table. Section 2 of `templates/CLAUDE.md` has a bullet that tells the agent to read it before it builds a screen when the file exists.
+
+Not done on purpose
+- No automated "looks like the product" check. `DESIGN.md` is intent for an agent and a reviewer; `validate` and `verify` still check the page, not the feel.
+- The project `DESIGN.md` never holds token values, only token names and prefixes. Values appear only in the copy packed for a handoff, resolved from the DS bundle at that moment.
+- Reference screens in a package are Figma links only; no screen image is added to the package.
+
+Upgrade
+- An existing project has no `DESIGN.md` and nothing breaks: every skill and `context.py check` behave as in 0.14.1 plus one NOTE. Run `context.py init` (existing files are kept) or `design.py init` to add the skeleton, then ask `context` to draft it with `design.py draft`, and confirm each section with the designer.
+- An existing `CLAUDE.md` is not rewritten. Add the `DESIGN.md` bullet of section 2 from `templates/CLAUDE.md` by hand.
+- `validation.py status` compares the kit version, so the first run after the update reports a stale result once.
+
+Tests: `design.py --selftest` (skeleton, index, check levels, confirm, draft, pack), `context.py --selftest` (init, check and summary with and without the file, language), `pkg.py --selftest` (pack on finalize, removal of an earlier copy, the `AGENTS.md` line and its numbering, the file reference check, `write_tokens` with a missing bundle), `kitconf.py --selftest` (`css_tokens`, defaults). `tests/e2e.py` runs the two new selftests, checks `design.py --help` and that the eight skill files and `templates/CLAUDE.md` mention `DESIGN.md`; 212 checks.
+
 ## 0.14.1 · 2026-12-04
 The kit has a new name. "Prototype Kit" described one step in the middle of a flow that runs from a requirement to a checked developer build, and the repository carried the owner's name in a way that made the install command and the web address easy to clash with other projects. The repository is now `nnminh-design-kit` and the product is "Design Kit". The plugin is still `kit`, so skills, commands and project files do not change.
 

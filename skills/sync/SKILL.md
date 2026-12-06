@@ -40,7 +40,7 @@ Script: `python3 <kit>/skills/sync/scripts/sync_ds.py` (`status`, `changes`, `ap
 
    `apps[].build` is set (`multi`, `spa`): run it after the change, then `apps[].check` if set.
 
-   The project has a DESIGN.md (`paths.design`): after `apply`, run `python3 <kit>/skills/context/scripts/design.py update`, then `design.py check`, and put its WARN lines in the report. Never edit its confirmed sections here.
+   The project has a DESIGN.md (`paths.design`): after the DS layer is replaced, run `python3 <kit>/skills/context/scripts/design.py update`, then `design.py check`, and put its WARN lines in the report. Never edit its confirmed sections here.
 5. **Control inventory.** For each control type in the DS `catalog`, put every use in exactly one group:
 
    | Group | How to recognise it | Action |
