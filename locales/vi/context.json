@@ -97,5 +97,6 @@
   "context.design.pack.refDropped": "DESIGN.md: màn hình tham chiếu {screen} không có link Figma: không đưa vào gói",
   "context.design.pack.unresolved": "DESIGN.md: token {token} không có giá trị trong bundle DS: đóng gói không kèm giá trị",
   "context.design.pack.nothing": "chưa có mục nào được xác nhận: không đóng gói DESIGN.md",
-  "context.design.pack.done": "Đã đóng gói: {file} ({n} mục, bỏ {obs} mục observed)"
+  "context.design.pack.done": "Đã đóng gói: {file} ({n} mục, bỏ {obs} mục observed)",
+  "context.design.pack.removedOld": "(đã xoá bản đóng gói trước: {file})"
 }

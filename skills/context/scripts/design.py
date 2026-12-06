@@ -479,14 +479,93 @@ def draft_markdown(cfg, m):
     return "\n".join(L).rstrip("\n") + "\n"
 
 
+BULLET = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s")
+HEADING = re.compile(r"^(#{1,6})\s")
+
+
+def _indent(ln):
+    return len(ln) - len(ln.lstrip())
+
+
+def _observed_span(lines, i):
+    """(start, end) of the whole item that carries the (observed: mark on line i: a table row is its line; a heading runs
+    to the next heading of the same or a higher level; a list item runs from its bullet through its continuation lines and
+    deeper-indented lines; a paragraph runs between blank lines."""
+    n = len(lines)
+    if lines[i].strip().startswith("|"):
+        return i, i + 1
+    h = HEADING.match(lines[i])
+    if h:
+        e = i + 1
+        while e < n:
+            m = HEADING.match(lines[e])
+            if m and len(m.group(1)) <= len(h.group(1)):
+                break
+            e += 1
+        return i, e
+
+    def stop(ln):   # a line that ends a paragraph or opens another block
+        return not ln.strip() or HEADING.match(ln) or ln.strip().startswith("|")
+    s = i
+    if not BULLET.match(lines[i]):   # a continuation line belongs to the nearest bullet above it in the same block
+        j = i - 1
+        while j >= 0 and not stop(lines[j]) and not BULLET.match(lines[j]):
+            j -= 1
+        s = j if j >= 0 and BULLET.match(lines[j]) and not stop(lines[j]) else None
+    if s is None:   # a paragraph
+        s = i
+        while s > 0 and not stop(lines[s - 1]) and not BULLET.match(lines[s - 1]):
+            s -= 1
+        e = i + 1
+        while e < n and not stop(lines[e]) and not BULLET.match(lines[e]):
+            e += 1
+        return s, e
+    ind, e = _indent(lines[s]), s + 1
+    while e < n:
+        ln = lines[e]
+        if HEADING.match(ln) or ln.strip().startswith("|"):
+            break
+        if not ln.strip():   # a blank line: the item goes on only when deeper-indented text follows
+            nxt = next((x for x in lines[e + 1:] if x.strip()), None)
+            if nxt is None or _indent(nxt) <= ind:
+                break
+        elif BULLET.match(ln) and _indent(ln) <= ind:
+            break
+        e += 1
+    return s, e
+
+
 def _clean(text):
-    """(text, observed lines dropped) of a section body for the package: <!-- --> comments removed (an unclosed one runs to
-    the end), lines carrying (observed: dropped, Markdown links to project files turned into their link text."""
+    """(text, observed marks dropped) of a section body for the package: <!-- --> comments removed (an unclosed one runs
+    to the end), every item carrying (observed: dropped whole (see _observed_span), Markdown links to project files turned
+    into their link text."""
     text = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.S)
     lines = text.split("\n")
-    keep = [ln for ln in lines if not OBSERVED.search(ln)]
+    gone = set()
+    for i, ln in enumerate(lines):
+        if i not in gone and OBSERVED.search(ln):
+            gone.update(range(*_observed_span(lines, i)))
+    keep = [ln for i, ln in enumerate(lines) if i not in gone]
+    dropped = sum(len(OBSERVED.findall(lines[i])) for i in gone)
     text = LINK.sub(lambda m: m.group(0) if "://" in m.group(3) else m.group(2), "\n".join(keep))
-    return re.sub(r"\n{3,}", "\n\n", text).strip("\n"), len(lines) - len(keep)
+    return re.sub(r"\n{3,}", "\n\n", text).strip("\n"), dropped
+
+
+def _figma_link(cell):
+    """Does the cell link to Figma only: at least one URL, every URL on figma.com or a subdomain of it?"""
+    from urllib.parse import urlsplit
+    urls = re.findall(r"[a-z][a-z0-9+.-]*://[^\s)|>]+", cell or "", re.I)
+    hosts = [(urlsplit(u).hostname or "").lower() for u in urls]
+    return bool(hosts) and all(h == "figma.com" or h.endswith(".figma.com") for h in hosts)
+
+
+def _is_pack(path):
+    """Is the file a copy written by pack (its first line is the pack header in either language)?"""
+    try:
+        first = Path(path).read_text(encoding="utf-8").split("\n", 1)[0]
+    except (OSError, UnicodeDecodeError):
+        return False
+    return any(first.startswith(t(lang, "context.design.pack.header").split("{date}")[0]) for lang in ("en", "vi"))
 
 
 LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]*)(?:\s+\"[^\"]*\")?\)")
@@ -495,25 +574,30 @@ LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]*)(?:\s+\"[^\"]*\")?\)")
 def pack(cfg, app, out, has_tokens_json):
     """Write the self-contained DESIGN.md of a handoff package to out: the confirmed sections only, without observed items,
     comments or links to project files; the values of the tokens they cite (light mode); reference screens as Figma links;
-    the index of the app's DS profile and the must rules of the app. Nothing is written when no section is confirmed.
-    app None: the project as a whole. Returns {"packed", "sections", "left_out", "observed_dropped", "unresolved", "refs_dropped"}."""
+    the index of the app's DS profile and the must rules of the app. Nothing is written when no section is confirmed, and an earlier
+    copy at out (first line = the pack header) is removed. app None: the project as a whole. Returns {"packed", "sections", "left_out", "observed_dropped", "unresolved", "refs_dropped", "removed"}."""
     acfg = kitconf.for_app(cfg, app) if app else cfg
     f = design_path(cfg)
     p = parse(f.read_text(encoding="utf-8")) if f.is_file() else {}
     res = {"packed": False, "sections": [k for k in KEYS if k in p and p[k]["confirmed"]], "observed_dropped": 0,
            "unresolved": [], "refs_dropped": []}
     res["left_out"] = [k for k in KEYS if k not in res["sections"]]
+    res["removed"] = False
     if not res["sections"]:
+        if Path(out).is_file() and _is_pack(out):   # an earlier copy must not ship content that is no longer confirmed
+            Path(out).unlink()
+            res["removed"] = True
         return res
     L = [t(acfg, "context.design.pack.header", date=date.today().isoformat()), "", t(acfg, "context.design.title"), ""]
     for k in res["sections"]:
-        body, n = _clean(p[k]["body"])
+        body = re.split(r"^(?:<!-- kit:design:section \w+ -->|%s)\s*$" % re.escape(BEGIN), p[k]["body"], maxsplit=1, flags=re.M)[0]
+        body, n = _clean(body)   # above: an anchor (or the index) without its heading still ends the section
         res["observed_dropped"] += n
         if k == "references":
             prose = "\n".join(ln for ln in body.split("\n") if not ln.strip().startswith("|")).strip("\n")
             rows = []
             for screen, _app, _route, fig, _cap, shows in _ref_rows(acfg, body):
-                if "://" in fig:
+                if _figma_link(fig):
                     rows.append("| %s | %s | %s |" % (screen, fig, shows))
                 else:
                     res["refs_dropped"].append(screen)
@@ -570,7 +654,8 @@ def cmd_pack(cfg, a):
     lines += ["WARN: " + t(cfg, "context.design.pack.refDropped", screen=x) for x in r["refs_dropped"]]
     lines += ["WARN: " + t(cfg, "context.design.pack.unresolved", token=x) for x in r["unresolved"]]
     lines.append(t(cfg, "context.design.pack.done", file=a.out, n=len(r["sections"]), obs=r["observed_dropped"]) if r["packed"]
-                 else "NOTE: " + t(cfg, "context.design.pack.nothing"))
+                 else "NOTE: " + t(cfg, "context.design.pack.nothing")
+                 + (" " + t(cfg, "context.design.pack.removedOld", file=a.out) if r["removed"] else ""))
     print("\n".join(lines))
 
 
@@ -890,9 +975,40 @@ def selftest_pack():
         _, printed = _quiet(cmd_pack, dict(cfg, language=lang), argparse.Namespace(app="web", out=str(out), tokens_json=True))
         assert "context.design" not in printed and "context.design" not in out.read_text(), (lang, printed)
     assert t("vi", "context.design.pack.header", date="x") != t("en", "context.design.pack.header", date="x")
+    # observed items spanning lines: a list item with its continuation and deeper lines, a paragraph, a heading's subsection
+    body = ("- Tables are dense and\n  sorted by date (observed: PRD).\n- Lists are calm.\n- Buttons are flat (observed: app).\n"
+            "  - uses --a-num-sp-8 on hover\n- Forms are short.\n\nA paragraph that\nspans lines (observed: brief) and\nends here.\n\n"
+            "Kept paragraph.\n\n### Spacing (observed: prototype)\n\nGrid of 8, gutters 24.\n\n- Gap rule inside.\n\n"
+            "### Kept heading\n\nKept text.\n<!-- kit:design:section composition -->\nLEAKED unconfirmed composition text\n")
+    f.write_text(f.read_text().replace("<!-- kit:design:section patterns -->", "<!-- kit:design:section patterns -->\n\n" + body))
+    confirm(cfg, "patterns", "Lan", "2026-12-06")
+    r, _ = _quiet(pack, cfg, "web", out, False)
+    s = out.read_text()
+    assert "patterns" in r["sections"] and r["observed_dropped"] == 7, r
+    for gone in ("Tables are dense", "sorted by", "Buttons are flat", "on hover", "A paragraph that", "ends here", "Spacing",
+                 "Grid of 8", "Gap rule", "LEAKED", "--a-num-sp-8"):
+        assert gone not in s, (gone, s)
+    for kept in ("- Lists are calm.\n- Forms are short.", "Kept paragraph.", "### Kept heading\n\nKept text."):
+        assert kept in s, (kept, s)
+    # references: a non-Figma URL in the Figma cell is dropped; a Markdown link to Figma is kept
+    rows2 = ("| Screen | App | Route | Figma | Capture | Shows |\n|---|---|---|---|---|---|\n"
+             "| Shot | web | /s | https://cdn.example.com/shots/a.png |  | a shot |\n"
+             "| Fake | web | /f | https://figma.com.evil.io/x |  | fake |\n"
+             "| Linked | web | /l | [Figma](https://www.figma.com/design/K/y) |  | linked |\n")
+    f.write_text(re.sub(r"(<!-- kit:design:confirmed references .*?-->).*?(?=\n## )", lambda m: m.group(1) + "\n\n" + rows2, f.read_text(), flags=re.S))
+    r, _ = _quiet(pack, cfg, "web", out, False)
+    s = out.read_text()
+    assert r["refs_dropped"] == ["Shot", "Fake"] and "cdn.example.com" not in s and "evil" not in s and "| Linked |" in s, (r, s)
+    # nothing confirmed any more: the earlier packed copy is removed (a file that is not ours is kept)
+    f.write_text(re.sub(r"<!-- kit:design:confirmed .*?-->\n", "", f.read_text()))
+    assert out.exists()
+    _, printed = _quiet(cmd_pack, cfg, argparse.Namespace(app="web", out=str(out), tokens_json=False))
+    assert not out.exists() and str(out) in printed.strip().split("\n")[-1] and printed.strip().split("\n")[-1].startswith("NOTE: "), printed
+    out.write_text("# Someone else's DESIGN.md\n")
+    r, _ = _quiet(pack, cfg, "web", out, False)
+    assert r["packed"] is False and out.read_text() == "# Someone else's DESIGN.md\n"
     # nothing confirmed through the CLI: a NOTE, no file
     out2 = d / "pkg2" / "DESIGN.md"
-    f.write_text(re.sub(r"<!-- kit:design:confirmed .*?-->\n", "", f.read_text()))
     _, printed = _quiet(cmd_pack, cfg, argparse.Namespace(app="web", out=str(out2), tokens_json=False))
     assert printed.strip().split("\n")[-1] == "NOTE: " + t(cfg, "context.design.pack.nothing") and not out2.exists(), printed
     # the index of the app's own profile only, with must rules of that app

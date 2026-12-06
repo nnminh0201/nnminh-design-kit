@@ -97,5 +97,6 @@
   "context.design.pack.refDropped": "DESIGN.md: reference screen {screen} has no Figma link: left out of the package",
   "context.design.pack.unresolved": "DESIGN.md: token {token} has no value in the DS bundle: packed without a value",
   "context.design.pack.nothing": "nothing confirmed: no DESIGN.md packed",
-  "context.design.pack.done": "Packed: {file} ({n} section(s), {obs} observed item(s) left out)"
+  "context.design.pack.done": "Packed: {file} ({n} section(s), {obs} observed item(s) left out)",
+  "context.design.pack.removedOld": "(removed the earlier copy {file})"
 }
