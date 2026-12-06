@@ -10,6 +10,8 @@ Commands:
   context.py summary    Print a short digest for agents: filled files, open template prompts, decisions by status,
                         approved decisions that are not yet implemented.
 
+DESIGN.md (design.py) is created by init, checked by check and counted by summary; a project without one gets one NOTE.
+
 Never commits, pushes or sends anything.
 """
 import argparse
@@ -22,6 +24,7 @@ sys.path.insert(0, str(KIT / "scripts"))
 sys.path.insert(0, str(HERE))
 from kitconf import load, t  # noqa: E402
 import decisions as dec  # noqa: E402
+import design  # noqa: E402
 
 FILES = ("product-overview", "personas", "ux-principles", "business-rules", "constraints")
 PROMPT = "<!-- fill:"
@@ -56,6 +59,7 @@ def cmd_init(cfg, a):
         print("Created: " + ", ".join(made))
     if kept:
         print("Kept (already there): " + ", ".join(kept))
+    design.cmd_init(cfg, a)
     print("Next: fill each file from the user's answers and existing material; mark anything inferred as observed, with its source.")
 
 
@@ -82,6 +86,10 @@ def cmd_check(cfg, a):
     for e in derrs:
         print("ERROR: decision " + e)
     errs += len(derrs)
+    dlines, derr = design.report(cfg)
+    for ln in dlines:
+        print(ln)
+    errs += derr
     print("Context OK (%d decisions)" % len(recs) if not errs else "%d error(s)" % errs)
     sys.exit(1 if errs else 0)
 
@@ -106,9 +114,65 @@ def cmd_summary(cfg, a):
         print("  waiting for a human: %s %s" % (r["id"], r["title"]))
     if derrs:
         print("  %d unreadable decision file(s); run check" % len(derrs))
+    print(design.summary_line(cfg))
+
+
+def _run(fn, cfg):
+    """(exit code, printed text) of a command function."""
+    import contextlib
+    import io
+    buf, rc = io.StringIO(), 0
+    with contextlib.redirect_stdout(buf):
+        try:
+            fn(cfg, None)
+        except SystemExit as e:
+            rc = e.code or 0
+    return rc, buf.getvalue()
+
+
+def selftest():
+    import json
+    import re
+    import shutil
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="context-selftest-"))
+    (d / "kit.config.json").write_text(json.dumps({}))
+    cfg = load(d)
+    rc, out = _run(cmd_init, cfg)
+    assert rc == 0 and design.design_path(cfg).is_file() and "DESIGN.md" in out, out   # init also writes DESIGN.md
+    # a project without DESIGN.md behaves as before: at most one NOTE about it, no error, one summary line
+    design.design_path(cfg).unlink()
+    rc, out = _run(cmd_check, cfg)
+    assert rc == 0 and "ERROR" not in out and sum("DESIGN.md" in ln for ln in out.splitlines()) <= 1, out
+    assert all(ln.startswith("NOTE") for ln in out.splitlines() if "DESIGN.md" in ln), out
+    rc, out = _run(cmd_summary, cfg)
+    assert out.count("DESIGN.md") == 1 and t(cfg, "context.design.summary.none") in out and "DESIGN.md: none" in out, out
+    # with DESIGN.md: counts confirmed sections and warnings
+    _run(cmd_init, cfg)
+    rc, out = _run(cmd_summary, cfg)
+    m = re.search(r"DESIGN\.md: (\d+)/7 sections confirmed, (\d+) warnings", out)
+    assert m and m.group(1) == "0" and int(m.group(2)) >= 6, out
+    design.confirm(cfg, "feel", "Lan")
+    assert "DESIGN.md: 1/7 sections confirmed" in _run(cmd_summary, cfg)[1]
+    rc, out = _run(cmd_check, cfg)
+    assert rc == 0 and "WARN: " in out and "NOTE: " in out and "DESIGN.md" in out, out
+    # an error in DESIGN.md counts as an error of check and fails it
+    design.design_path(cfg).write_text("# Mine\n")
+    rc, out = _run(cmd_check, cfg)
+    assert rc == 1 and "ERROR: " in out and "error(s)" in out and "Context OK" not in out, out
+    # the language of the project decides the text
+    cv = dict(cfg, language="vi")
+    design.design_path(cfg).unlink()
+    out = _run(cmd_summary, cv)[1]
+    assert t(cv, "context.design.summary.none") in out and t(cv, "context.design.summary.none") != t(cfg, "context.design.summary.none"), out
+    shutil.rmtree(d, ignore_errors=True)
+    print("context.py selftest OK")
 
 
 def main():
+    if "--selftest" in sys.argv:
+        selftest()
+        return
     ap = argparse.ArgumentParser(description="Product context files and decision log.",
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)

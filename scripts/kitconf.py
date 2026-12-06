@@ -232,9 +232,10 @@ def css_tokens(cfg):
     DS bundle (ds.json > css.bundle) whose var() chain resolves, light mode (the :root blocks). {} when the bundle is
     missing, a URL, or not a file."""
     b = (((cfg or {}).get("_ds") or {}).get("css") or {}).get("bundle")
-    if not b or "://" in b or not Path(ds_path(cfg, b)).is_file():
+    f = Path(ds_path(cfg, b)) if b and "://" not in b else None
+    if f is None or not f.is_file():
         return {}
-    css = Path(ds_path(cfg, b)).read_text(encoding="utf-8")
+    css = f.read_text(encoding="utf-8")
     defs = {}
     for blk in re.findall(r":root\s*\{(.*?)\}", css, re.S):
         for name, v in re.findall(r"(--[A-Za-z0-9_-]+)\s*:\s*([^;]+);", blk):

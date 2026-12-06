@@ -7,6 +7,13 @@ Commands:
   design.py update    Rewrite the generated index between <!-- kit:design:begin --> and <!-- kit:design:end -->
                       from the DS profile(s), catalogue and rules. Nothing else in the file changes. Idempotent.
                       No markers: ERROR (exit 1), add the two marker lines first.
+  design.py check     Report problems of DESIGN.md as ERROR / WARN / NOTE lines. ERROR (exit 1): the file is there but a
+                      marker or a section anchor is missing. WARN: stale index, over 50 KB, prompts left, a cited token
+                      the DS bundle does not define, a reference row with a missing Capture path or an unknown App.
+                      NOTE: sections not confirmed, observed items, reference rows outside 3 to 6. No file: one NOTE.
+  design.py confirm <key> --by "<name>" [--on YYYY-MM-DD]
+                      Write (or replace) the confirmation line under the section's anchor. Only a human confirms:
+                      run it when the person has said so.
   design.py --selftest
 
 The file never holds token values: token names and prefixes only. Never commits, pushes or sends anything.
@@ -18,6 +25,7 @@ import json
 import re
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -35,11 +43,8 @@ PROMPT = "<!-- fill:"
 ANCHOR = re.compile(r"^<!-- kit:design:section (\w+) -->\s*$")
 CONFIRM = re.compile(r"^<!-- kit:design:confirmed (\w+) by (.+?) on (\S+) -->\s*$")
 OBSERVED = re.compile(r"\(observed:")
-
-
-def die(msg):
-    print("ERROR: " + msg)
-    sys.exit(1)
+TOKEN = re.compile(r"--[A-Za-z0-9_-]+")
+MAX_BYTES = 51200
 
 
 def design_path(cfg):
@@ -162,6 +167,135 @@ def update(cfg):
     return 0
 
 
+def confirm(cfg, key, by, on=None):
+    """Write the confirmation line directly under the anchor of section key, replacing an earlier one.
+    ValueError: key not in KEYS, empty or unsafe name, no file, or no anchor for the key."""
+    if key not in KEYS:
+        raise ValueError(t(cfg, "context.design.confirm.badKey", sec=key, keys=", ".join(KEYS)))
+    by = (by or "").strip()
+    if not by:
+        raise ValueError(t(cfg, "context.design.confirm.noBy"))
+    if "\n" in by or "\r" in by or "-->" in by:
+        raise ValueError(t(cfg, "context.design.confirm.badBy"))
+    f = design_path(cfg)
+    rel = f.relative_to(cfg["_root"]).as_posix()
+    if not f.is_file():
+        raise ValueError(t(cfg, "context.design.confirm.noFile", file=rel))
+    lines = f.read_text(encoding="utf-8").split("\n")
+    i = next((n for n, ln in enumerate(lines) if (ANCHOR.match(ln) or [0, None])[1] == key), None)
+    if i is None:
+        raise ValueError(t(cfg, "context.design.confirm.noAnchor", sec=key, file=rel))
+    line = "<!-- kit:design:confirmed %s by %s on %s -->" % (key, by, on or date.today().isoformat())
+    j = next((n for n in range(i + 1, len(lines)) if lines[n].strip()), None)
+    if j is not None and (CONFIRM.match(lines[j]) or [0, None])[1] == key:
+        lines[j] = line
+    else:
+        lines.insert(i + 1, line)
+    f.write_text("\n".join(lines), encoding="utf-8")
+
+
+def cited_tokens(cfg, text):
+    """Distinct custom property names in text that start with the DS token prefix (ds.json > tokens.prefix), in order of
+    first use. A name ending in "-" is a prefix, not a token, and is skipped."""
+    pre = (((cfg or {}).get("_ds") or {}).get("tokens") or {}).get("prefix")
+    out = []
+    for m in TOKEN.findall(text or ""):
+        if pre and m.startswith(pre) and not m.endswith("-") and m not in out:
+            out.append(m)
+    return out
+
+
+def _profile_cfgs(cfg):
+    """One cfg per DS profile in use, so tokens are checked against the profile that owns the prefix."""
+    out = []
+    for rel in kitconf.profiles(cfg):
+        ds, ddir = kitconf.read_profile(cfg["_root"], rel)
+        if ds is not None:
+            out.append(dict(cfg, ds=rel, _ds=ds, _ds_dir=ddir))
+    return out or [cfg]
+
+
+def _ref_rows(cfg, body):
+    """Data rows (list of 6 cells) of the references table: header, separator and empty rows are left out."""
+    heads = {tuple(c.strip() for c in t(lang, "context.design.refCols").strip("|").split("|")) for lang in ("en", "vi")}
+    rows = []
+    for ln in body.split("\n"):
+        ln = ln.strip()
+        if not ln.startswith("|") or ln.startswith(PROMPT):
+            continue
+        cells = [c.strip() for c in ln.strip("|").split("|")]
+        if all(re.fullmatch(r":?-+:?", c) for c in cells if c) and any(cells) or tuple(cells) in heads or not any(cells):
+            continue
+        rows.append((cells + [""] * 6)[:6])
+    return rows
+
+
+def check(cfg):
+    """(errors, warnings, notes) of DESIGN.md. No file: ([], [], [one note])."""
+    f = design_path(cfg)
+    rel = f.relative_to(cfg["_root"]).as_posix()
+    if not f.is_file():
+        return [], [], [t(cfg, "context.design.check.missing")]
+    raw = f.read_bytes()
+    text = raw.decode("utf-8", errors="replace")
+    errs, warns, notes = [], [], []
+    p = parse(text)
+    for k in KEYS:
+        if k not in p:
+            errs.append(t(cfg, "context.design.check.noAnchor", file=rel, sec=k, anchor="<!-- kit:design:section %s -->" % k))
+    b, e = text.find(BEGIN), text.find(END)
+    if b < 0 or e < b:
+        errs.append(t(cfg, "context.design.check.noMarkers", file=rel, begin=BEGIN, end=END))
+    elif text[b + len(BEGIN):e].strip("\n") != index_block(cfg).strip("\n"):
+        warns.append(t(cfg, "context.design.check.stale", file=rel))
+    if len(raw) > MAX_BYTES:
+        warns.append(t(cfg, "context.design.check.size", file=rel, kb=round(len(raw) / 1024, 1), max=MAX_BYTES // 1024))
+    for k in KEYS:
+        if k in p and p[k]["prompts"]:
+            warns.append(t(cfg, "context.design.check.prompts", sec=k, n=p[k]["prompts"]))
+    for pc in _profile_cfgs(cfg):
+        defined = kitconf.css_tokens(pc)
+        if not defined:   # no bundle to compare with
+            continue
+        for k in KEYS:
+            for tok in cited_tokens(pc, p.get(k, {}).get("body", "")):
+                if tok not in defined:
+                    warns.append(t(cfg, "context.design.check.token", sec=k, token=tok))
+    refs = p.get("references")
+    if refs:
+        app_ids = {a.get("id") for a in cfg.get("apps") or []}
+        rows = _ref_rows(cfg, refs["body"])
+        for screen, app, _route, _fig, cap, _shows in rows:
+            cap = cap.strip("`").strip()
+            if cap and "://" not in cap and not (Path(cfg["_root"]) / cap).exists():
+                warns.append(t(cfg, "context.design.check.refCapture", screen=screen, path=cap))
+            if app_ids and app.strip("`").strip() not in app_ids:
+                warns.append(t(cfg, "context.design.check.refApp", screen=screen, app=app))
+        if not refs["prompts"] and not 3 <= len(rows) <= 6:
+            notes.append(t(cfg, "context.design.check.refRows", n=len(rows)))
+    unconf = [k for k in KEYS if k in p and not p[k]["confirmed"]]
+    if unconf:
+        notes.append(t(cfg, "context.design.check.unconfirmed", n=len(unconf), total=len(KEYS), keys=", ".join(unconf)))
+    obs = sum(len(OBSERVED.findall(re.sub(r"<!--.*?-->", "", v["body"], flags=re.S))) for v in p.values())   # not the prompts
+    if obs:
+        notes.append(t(cfg, "context.design.check.observed", n=obs))
+    return errs, warns, notes
+
+
+def report(cfg):
+    """(ERROR/WARN/NOTE lines, error count) of check, for design.py check and context.py check."""
+    errs, warns, notes = check(cfg)
+    return (["ERROR: " + x for x in errs] + ["WARN: " + x for x in warns] + ["NOTE: " + x for x in notes]), len(errs)
+
+
+def summary_line(cfg):
+    """One line for context.py summary."""
+    if not design_path(cfg).is_file():
+        return t(cfg, "context.design.summary.none")
+    p = parse(design_path(cfg).read_text(encoding="utf-8"))
+    return t(cfg, "context.design.summary.line", n=sum(1 for v in p.values() if v["confirmed"]), total=len(KEYS), w=len(check(cfg)[1]))
+
+
 def cmd_init(cfg, a):
     init(cfg)
 
@@ -170,8 +304,30 @@ def cmd_update(cfg, a):
     sys.exit(update(cfg))
 
 
-def selftest():
-    import shutil
+def cmd_check(cfg, a):
+    lines, nerr = report(cfg)
+    print("\n".join(lines) if lines else t(cfg, "context.design.check.ok"))
+    sys.exit(1 if nerr else 0)
+
+
+def cmd_confirm(cfg, a):
+    try:
+        confirm(cfg, a.key, a.by, a.on)
+    except ValueError as e:
+        print("ERROR: %s" % e)
+        sys.exit(1)
+    print(t(cfg, "context.design.confirm.done", sec=a.key, by=a.by.strip(), on=a.on or date.today().isoformat()))
+
+
+def _quiet(fn, *a):
+    """(result, printed text) of fn(*a) with stdout captured."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rv = fn(*a)
+    return rv, buf.getvalue()
+
+
+def _fixture():
     d = Path(tempfile.mkdtemp(prefix="design-selftest-"))
     (d / "ds" / "acme" / "dist").mkdir(parents=True)
     (d / "ds" / "acme" / "rules").mkdir()
@@ -184,9 +340,17 @@ def selftest():
         "---\nid: STY-501\ntitle: One primary button per view\ncategory: styling\nlayer: ds\napplies_to: []\nskills: []\nseverity: must\n"
         "status: active\nsince: 2026-12-01\n---\n\nOne primary button per view.\n")
     (d / "kit.config.json").write_text(json.dumps({"ds": "ds/acme"}))
-    cfg = load(d)
-    init(cfg)
+    return d, load(d)
+
+
+def selftest():
+    import shutil
+    d, cfg = _fixture()
+    _, out = _quiet(init, cfg)
+    assert out.startswith("Created: ") and design_path(cfg).is_file(), out
     s = design_path(cfg).read_text()
+    _, out = _quiet(init, cfg)   # an existing file is kept, not rewritten
+    assert out.startswith("Kept (already there)") and design_path(cfg).read_text() == s, out
     assert all("<!-- kit:design:section %s -->" % k in s for k in KEYS) and s.count(BEGIN) == 1
     p = parse(s)
     assert set(p) == set(KEYS) and all(v["confirmed"] is None and v["prompts"] >= 1 for k, v in p.items() if k != "references")
@@ -198,14 +362,21 @@ def selftest():
     design_path(cfg).write_text(s2)
     s2 = s2.replace(END, "stale line\n" + END)
     design_path(cfg).write_text(s2)
-    update(cfg)
+    assert _quiet(update, cfg)[0] == 0
     s3 = design_path(cfg).read_text()
     assert "stale line" not in s3 and "## Edited" in s3 and "Note above." in s3 and set(parse(s3)) == set(KEYS)
-    update(cfg)
-    assert design_path(cfg).read_text() == s3   # idempotent
+    rc, out = _quiet(update, cfg)
+    assert rc == 0 and out.startswith("unchanged") and design_path(cfg).read_text() == s3   # idempotent
     design_path(cfg).write_text("# Mine\n")
-    rc = update(cfg)
-    assert rc == 1 and design_path(cfg).read_text() == "# Mine\n"
+    rc, out = _quiet(update, cfg)
+    assert rc == 1 and out.startswith("ERROR") and design_path(cfg).read_text() == "# Mine\n"
+    rev = "x\n" + END + "\ny\n" + BEGIN + "\n"   # END before BEGIN: error, file untouched
+    design_path(cfg).write_text(rev)
+    rc, out = _quiet(update, cfg)
+    assert rc == 1 and out.startswith("ERROR") and design_path(cfg).read_text() == rev
+    design_path(cfg).unlink()   # no file at all
+    rc, out = _quiet(update, cfg)
+    assert rc == 1 and "not found" in out and not design_path(cfg).exists()
     # confirm line, observed marks, a "## " inside a section body, text after the last section
     s4 = s.replace("<!-- kit:design:section thesis -->", "<!-- kit:design:section thesis -->\n<!-- kit:design:confirmed thesis by Mai Tran on 2026-12-06 -->")
     s4 = s4.replace("<!-- kit:design:section dos -->", "<!-- kit:design:section dos -->\n\nOne primary button per view (observed: PRD).\n\n## Sub heading\n\nMore (observed: app).")
@@ -229,7 +400,90 @@ def selftest():
         assert t(lc, "context.design.refCols").count("|") == 7 and "|---|" in parse(sk)["references"]["body"], lang
     assert t(cv, "context.design.h.feel") != t("en", "context.design.h.feel"), "vi heading differs from en"
     shutil.rmtree(d, ignore_errors=True)
+    selftest_check()
     print("design.py selftest OK")
+
+
+def selftest_check():
+    import shutil
+    d, cfg = _fixture()
+    f = design_path(cfg)
+    assert check(cfg) == ([], [], [t(cfg, "context.design.check.missing")]), "no file: no error, one note"
+    _quiet(init, cfg)
+    errs, warns, notes = check(cfg)
+    assert errs == [] and any("7" in n and "confirm" in n.lower() for n in notes), (errs, notes)
+    assert not any("observed" in n for n in notes), "the (observed: ...) in a prompt is not an observed item"
+    assert len([w for w in warns if "<!-- fill:" in w or "fill" in w.lower()]) >= 6, warns   # prompts left, per section
+    # confirm: written under the anchor, replaced (one line per section), validated
+    confirm(cfg, "thesis", "Lan", "2026-12-06")
+    c = parse(f.read_text())["thesis"]["confirmed"]
+    assert c == {"by": "Lan", "on": "2026-12-06"}, c
+    confirm(cfg, "thesis", "Minh")
+    txt = f.read_text()
+    assert txt.count("kit:design:confirmed thesis") == 1 and parse(txt)["thesis"]["confirmed"]["by"] == "Minh"
+    assert parse(txt)["thesis"]["confirmed"]["on"] == __import__("datetime").date.today().isoformat()
+    assert "<!-- kit:design:section thesis -->\n<!-- kit:design:confirmed thesis by Minh on " in txt, "directly under the anchor"
+    for bad in (("thesis", ""), ("thesis", "  "), ("nope", "Lan"), ("thesis", "a --> b")):
+        try:
+            confirm(cfg, *bad)
+            raise AssertionError("no ValueError for %r" % (bad,))
+        except ValueError:
+            pass
+    assert f.read_text() == txt, "a refused confirm changes nothing"
+    assert any("6" in n for n in check(cfg)[2]), "6 unconfirmed after one confirm"
+    # tokens: a defined one passes, a typo is named, the DS prefix only
+    body = "Primary uses `var(--a-bg-primary)`; also --a-bg-typo and --other-x and the prefix --a-bg-.\n"
+    f.write_text(txt.replace("<!-- kit:design:section dos -->", "<!-- kit:design:section dos -->\n\n" + body))
+    assert cited_tokens(cfg, body) == ["--a-bg-primary", "--a-bg-typo"], cited_tokens(cfg, body)
+    w = check(cfg)[1]
+    assert sum("--a-bg-typo" in x for x in w) == 1 and not any("--a-bg-primary" in x for x in w) and not any("--other-x" in x for x in w), w
+    # stale block, size, observed
+    f.write_text(txt.replace(END, "stale line\n" + END))
+    assert any("update" in x for x in check(cfg)[1]), "stale block warns"
+    _quiet(update, cfg)
+    assert not any("update" in x for x in check(cfg)[1])
+    big = f.read_text() + "x" * 51200
+    f.write_text(big)
+    errs, warns, _ = check(cfg)
+    assert errs == [] and any("50" in x for x in warns), "above 50 KB is a warning"
+    f.write_text(txt.replace("<!-- kit:design:section dos -->", "<!-- kit:design:section dos -->\n\nA (observed: PRD). B (observed: app).\n"))
+    assert any("2" in n and "observed" in n for n in check(cfg)[2])
+    # missing anchor / markers are errors
+    _quiet(update, cfg)
+    f.write_text(txt.replace("<!-- kit:design:section dos -->\n", ""))
+    errs = check(cfg)[0]
+    assert len(errs) == 1 and "dos" in errs[0], errs
+    f.write_text(txt.replace(BEGIN, "").replace(END, ""))
+    errs = check(cfg)[0]
+    assert len(errs) >= 1 and not any("dos" in e for e in errs), errs
+    # references: capture path and app id
+    (d / "kit.config.json").write_text(json.dumps({"ds": "ds/acme", "apps": [{"id": "web", "path": "apps/web"}]}))
+    cr = load(d)
+    (d / "shots").mkdir()
+    (d / "shots" / "ok.png").write_text("x")
+    rows = ("| Screen | App | Route | Figma | Capture | Shows |\n|---|---|---|---|---|---|\n"
+            "| Home | web | / | https://figma.com/x | shots/ok.png | home |\n"
+            "| Lost | web | /l | https://figma.com/y | shots/gone.png | lost |\n"
+            "| Odd | mobile | /o | https://figma.com/z | `shots/ok.png` | odd |\n")
+    txt = re.sub(r"<!-- fill:.*?-->", "", txt, flags=re.S)   # answered prompts: the row count is checked from here on
+    f.write_text(txt.replace("<!-- kit:design:section references -->", "<!-- kit:design:section references -->\n\n" + rows))
+    errs, warns, notes = check(cr)
+    assert errs == [] and sum("shots/gone.png" in x for x in warns) == 1 and sum("mobile" in x for x in warns) == 1, warns
+    assert not any("shots/ok.png" in x for x in warns) and not any("3 to 6" in n or "3-6" in n for n in notes), (warns, notes)
+    f.write_text(txt.replace("<!-- kit:design:section references -->", "<!-- kit:design:section references -->\n\n" + rows.split("\n| Lost")[0] + "\n"))
+    assert any("1" in n and "3" in n for n in check(cr)[2]), "one row is outside 3 to 6"
+    # the project language decides the text, and the locales carry every key
+    for lang in ("en", "vi"):
+        lc = dict(cr, language=lang)
+        lines, nerr = report(lc)
+        assert all("context.design" not in x for x in lines), (lang, lines)
+    assert t(dict(cr, language="vi"), "context.design.check.missing") != t("en", "context.design.check.missing")
+    # CLI: confirm prints, a bad key is an error, not a traceback
+    _, out = _quiet(cmd_confirm, cr, argparse.Namespace(key="feel", by="Mai", on=None))
+    assert "feel" in out and parse(f.read_text())["feel"]["confirmed"]["by"] == "Mai", out
+    f.unlink()
+    assert check(cr) == ([], [], [t(cr, "context.design.check.missing")])
+    shutil.rmtree(d, ignore_errors=True)
 
 
 def main():
@@ -241,9 +495,14 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init", help="write DESIGN.md when it is missing")
     sub.add_parser("update", help="rewrite the generated index between the markers")
+    sub.add_parser("check", help="report problems of DESIGN.md (exit 1 on an error)")
+    c = sub.add_parser("confirm", help="record that a human confirmed a section")
+    c.add_argument("key", choices=KEYS)
+    c.add_argument("--by", required=True, help="name of the person who confirms")
+    c.add_argument("--on", help="date YYYY-MM-DD (default: today)")
     a = ap.parse_args()
     cfg = load()
-    {"init": cmd_init, "update": cmd_update}[a.cmd](cfg, a)
+    {"init": cmd_init, "update": cmd_update, "check": cmd_check, "confirm": cmd_confirm}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":
