@@ -20,6 +20,7 @@ Notes in *[brackets and italics]* describe layout, not page text.
 - **Description**
   - EN: 18 Claude Code skills that take a design from requirement to a checked handoff, with any design system. People decide; the kit checks.
   - VI: 18 skill Claude Code đưa thiết kế từ yêu cầu đến bàn giao đã kiểm tra, với mọi design system. Người quyết định, kit kiểm tra.
+- **Link preview:** `assets/og-image.png` (1200×630, dark, logo and the hero headline), set as `og:image` and `twitter:image` with absolute URLs on `https://nnminh-design-kit.vercel.app`, plus `og:url`, `og:type`, `og:site_name`, `twitter:card` (`summary_large_image`) and a canonical link. Regenerate the image when the hero headline changes.
 - **Favicon and logo:** layered-tiles icon (`favicon.ico`, `assets/favicon-48.png`, `assets/apple-touch-icon.png`, `assets/logo.webp`).
 
 ## 1. Header
