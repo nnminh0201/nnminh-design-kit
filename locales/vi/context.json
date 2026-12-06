@@ -72,5 +72,18 @@
   "context.design.confirm.badBy": "tên không được chứa xuống dòng hoặc -->",
   "context.design.confirm.badOn": "ngày phải theo dạng YYYY-MM-DD, nhận được: {on}",
   "context.design.confirm.noFile": "không thấy {file} (chạy design.py init)",
-  "context.design.confirm.noAnchor": "{file} không có neo của mục {sec}"
+  "context.design.confirm.noAnchor": "{file} không có neo của mục {sec}",
+  "context.design.draft.title": "# Tư liệu để soạn DESIGN.md",
+  "context.design.draft.intro": "Đọc tư liệu này, rồi viết từng mục của DESIGN.md bằng lời của bạn, mỗi nhận định có nguồn; điều suy ra thì ghi (observed: nguồn). Đừng tự xác nhận mục: người xác nhận bằng design.py confirm.",
+  "context.design.draft.h.context": "Bối cảnh sản phẩm",
+  "context.design.draft.h.decisions": "Quyết định (đã duyệt và đã triển khai)",
+  "context.design.draft.h.explorations": "Khám phá (hướng đã chọn)",
+  "context.design.draft.h.screens": "Màn hình đã kiểm theo từng app",
+  "context.design.draft.h.current": "DESIGN.md hiện tại",
+  "context.design.draft.none": "Chưa có.",
+  "context.design.draft.scope": "Phạm vi:",
+  "context.design.draft.run": "Lần kiểm gần nhất:",
+  "context.design.draft.figma": "Bảng Figma:",
+  "context.design.draft.confirmed": "{by} xác nhận ngày {on}",
+  "context.design.draft.notConfirmed": "chưa xác nhận"
 }

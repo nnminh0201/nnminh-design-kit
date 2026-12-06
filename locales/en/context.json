@@ -72,5 +72,18 @@
   "context.design.confirm.badBy": "the name must not contain a line break or -->",
   "context.design.confirm.badOn": "the date must be YYYY-MM-DD, got: {on}",
   "context.design.confirm.noFile": "{file} not found (run design.py init)",
-  "context.design.confirm.noAnchor": "{file} has no anchor for section {sec}"
+  "context.design.confirm.noAnchor": "{file} has no anchor for section {sec}",
+  "context.design.draft.title": "# Material to draft DESIGN.md",
+  "context.design.draft.intro": "Read this, then write each section of DESIGN.md in your own words, with a source for every claim; mark anything inferred as (observed: source). Do not confirm a section yourself: a person does that with design.py confirm.",
+  "context.design.draft.h.context": "Product context",
+  "context.design.draft.h.decisions": "Decisions (approved and implemented)",
+  "context.design.draft.h.explorations": "Explorations (chosen directions)",
+  "context.design.draft.h.screens": "Validated screens per app",
+  "context.design.draft.h.current": "DESIGN.md now",
+  "context.design.draft.none": "None.",
+  "context.design.draft.scope": "Scope:",
+  "context.design.draft.run": "Latest validation run:",
+  "context.design.draft.figma": "Figma board:",
+  "context.design.draft.confirmed": "confirmed by {by} on {on}",
+  "context.design.draft.notConfirmed": "not confirmed"
 }

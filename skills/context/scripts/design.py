@@ -14,6 +14,11 @@ Commands:
   design.py confirm <key> --by "<name>" [--on YYYY-MM-DD]
                       Write (or replace) the confirmation line under the section's anchor. Only a human confirms:
                       run it when the person has said so.
+  design.py draft [--json]
+                      Print the material an agent needs to draft DESIGN.md: the product context files, approved and
+                      implemented decisions, the chosen direction of each exploration, the validated screens per app
+                      (with capture paths and the Figma board link) and the sections now in DESIGN.md. Markdown, or JSON
+                      with --json. Writes nothing: the prose is the agent's, to be confirmed by a person.
   design.py --selftest
 
 The file never holds token values: token names and prefixes only. Never commits, pushes or sends anything.
@@ -32,10 +37,12 @@ HERE = Path(__file__).resolve().parent
 KIT = HERE.parents[2]
 sys.path.insert(0, str(KIT / "scripts"))
 sys.path.insert(0, str(KIT / "skills" / "document" / "scripts"))
+sys.path.insert(0, str(HERE))
 import kitconf  # noqa: E402
 from kitconf import load, t  # noqa: E402
 import catalog  # noqa: E402
 import rules as rules_mod  # noqa: E402
+import decisions as dec  # noqa: E402   (does not import design or context; context is imported inside draft_material)
 
 KEYS = ("feel", "thesis", "composition", "patterns", "beyond", "dos", "references")
 BEGIN, END = "<!-- kit:design:begin -->", "<!-- kit:design:end -->"
@@ -303,6 +310,148 @@ def summary_line(cfg):
     return t(cfg, "context.design.summary.line", n=sum(1 for v in p.values() if v["confirmed"]), total=len(KEYS), w=len(check(cfg)[1]))
 
 
+def _slug(s):
+    """Same as slug() in validate.js: the screen part of a screenshot name."""
+    return re.sub(r"[^a-z0-9]+", "-", str(s or "").lower()).strip("-") or "x"
+
+
+def _rel(cfg, p):
+    try:
+        return Path(p).resolve().relative_to(Path(cfg["_root"]).resolve()).as_posix()
+    except ValueError:
+        return str(p)
+
+
+def _decision_text(cfg, rec):
+    """The "Decision" section of a decision record (its heading is in the project language); "" when empty."""
+    m = re.search(r"^## %s\s*\n(.*?)(?=^## |\Z)" % re.escape(t(cfg, "context.decision.decision")), rec.get("_body", ""), re.S | re.M)
+    txt = (m.group(1) if m else "").strip()
+    return "" if txt == "—" else txt
+
+
+def _chosen_line(cfg, text):
+    """The "Chosen direction" line of an exploration decision.md (explore.py choose writes it), in either language."""
+    for lang in ("en", "vi"):
+        pre = t(lang, "explore.decisionMdChosen").split("{id}")[0]
+        for ln in text.split("\n"):
+            if ln.startswith(pre):
+                return ln.strip()
+    return ""
+
+
+def _board_link(cfg, app_id):
+    """Figma board link of the app: figma_file and figma_board of the newest <handoff.dir>/*/pkg.json for the app (written by
+    wireflow setmap); "" when none."""
+    base = Path(cfg["_root"]) / cfg["handoff"]["dir"]
+    best = None
+    for f in sorted(base.glob("*/pkg.json")) if base.is_dir() else []:
+        try:
+            pc = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if isinstance(pc, dict) and pc.get("app") == app_id and pc.get("figma_file") and pc.get("figma_board"):
+            if best is None or f.stat().st_mtime >= best[0]:
+                best = (f.stat().st_mtime, pc)
+    if not best:
+        return ""
+    pc = best[1]
+    b = re.sub(r"([?&])node-id=[^&]*", "", pc["figma_file"]).rstrip("?&")
+    return b + ("&" if "?" in b else "?") + "node-id=" + str(pc["figma_board"]).replace(":", "-")
+
+
+def _app_screens(cfg, app_id):
+    """{"run", "screens": [{"id", "name", "route", "capture"}]} of the newest validation run of the app: the screens of
+    <paths.validation>/<app>/plan.json that have a screenshot in the run's shots folder (report.json > shotsDir). Layout as
+    validation.py status reads it; the default state is preferred as the capture."""
+    d = Path(cfg["_root"]) / cfg["paths"]["validation"] / app_id
+    runs = sorted(p for p in d.glob("2*") if (p / "report.json").is_file()) if d.is_dir() else []
+    out = {"run": "", "screens": []}
+    if not runs:
+        return out
+    run = runs[-1]
+    out["run"] = run.name
+    try:
+        rep = json.loads((run / "report.json").read_text(encoding="utf-8"))
+        plan = json.loads((d / "plan.json").read_text(encoding="utf-8")) if (d / "plan.json").is_file() else {}
+    except ValueError:
+        return out
+    shots = Path(rep.get("shotsDir") or run / "shots")
+    shots = shots if shots.is_absolute() else Path(cfg["_root"]) / shots
+    pngs = sorted(p.name for p in shots.glob("*.png")) if shots.is_dir() else []
+    for sc in plan.get("screens") or []:
+        mine = [n for n in pngs if n.startswith(_slug(sc.get("id")) + "__")]
+        if not mine:
+            continue
+        pick = next((n for n in mine if "__default__" in n), mine[0])
+        out["screens"].append({"id": sc.get("id") or "", "name": sc.get("name") or "", "route": sc.get("route") or "",
+                               "capture": _rel(cfg, shots / pick)})
+    return out
+
+
+def draft_material(cfg):
+    """Everything an agent reads to draft the sections of DESIGN.md; no prose of its own. Every key is always there:
+    context {file: text}, decisions [approved and implemented], explorations [decision.md and its chosen line],
+    screens {app: {run, figma, screens}}, current (parse of DESIGN.md, {} when there is none)."""
+    import context   # here, not at the top: context imports this module
+    root = Path(cfg["_root"])
+    cd = context.cdir(cfg)
+    ctx = {}
+    for name in context.FILES:
+        f = cd / (name + ".md")
+        if f.is_file():
+            ctx[name + ".md"] = f.read_text(encoding="utf-8")
+    recs, _errs = dec.load_all(cfg)
+    decisions = [{"id": r["id"], "title": r["title"], "status": r["status"], "decision": _decision_text(cfg, r), "scope": r["scope"]}
+                 for r in recs if r["status"] in ("approved", "implemented")]
+    ex = []
+    base = root / cfg["paths"]["explorations"]
+    for f in sorted(base.glob("*/decision.md")) if base.is_dir() else []:
+        ex.append({"path": _rel(cfg, f), "chosen": _chosen_line(cfg, f.read_text(encoding="utf-8"))})
+    screens = {}
+    for a in cfg.get("apps") or []:
+        if a.get("id"):
+            screens[a["id"]] = dict(_app_screens(cfg, a["id"]), figma=_board_link(cfg, a["id"]))
+    f = design_path(cfg)
+    cur = parse(f.read_text(encoding="utf-8")) if f.is_file() else {}
+    return {"context": ctx, "decisions": decisions, "explorations": ex, "screens": screens, "current": cur}
+
+
+def draft_markdown(cfg, m):
+    """The material as Markdown: one "## " heading per key, in the project language; an empty key says so."""
+    none = t(cfg, "context.design.draft.none")
+    L = [t(cfg, "context.design.draft.title"), "", t(cfg, "context.design.draft.intro"), ""]
+
+    def sect(key):
+        L.extend(["## " + t(cfg, "context.design.draft.h." + key), ""])
+        if not m[key]:
+            L.extend([none, ""])
+            return False
+        return True
+    if sect("context"):
+        for name, text in m["context"].items():
+            L.extend(["### " + name, "", text.strip("\n"), ""])
+    if sect("decisions"):
+        for d in m["decisions"]:
+            L.extend(["### %s · %s (%s)" % (d["id"], d["title"], d["status"]), ""]
+                     + (["%s %s" % (t(cfg, "context.design.draft.scope"), d["scope"]), ""] if d["scope"] else [])
+                     + [d["decision"] or none, ""])
+    if sect("explorations"):
+        L.extend(["- %s: %s" % (e["path"], e["chosen"] or none) for e in m["explorations"]] + [""])
+    if sect("screens"):
+        for app_id, v in m["screens"].items():
+            L.extend(["### " + app_id, "",
+                      "- %s %s" % (t(cfg, "context.design.draft.run"), v["run"] or none),
+                      "- %s %s" % (t(cfg, "context.design.draft.figma"), v["figma"] or none)])
+            L.extend("- %s · %s · %s · %s" % (s["id"], s["name"] or "—", s["route"] or "/", s["capture"]) for s in v["screens"])
+            L.append("")
+    if sect("current"):
+        for k, v in m["current"].items():
+            conf = t(cfg, "context.design.draft.confirmed", by=v["confirmed"]["by"], on=v["confirmed"]["on"]) if v["confirmed"] \
+                else t(cfg, "context.design.draft.notConfirmed")
+            L.extend(["### %s (%s)" % (k, conf), "", v["body"] or none, ""])
+    return "\n".join(L).rstrip("\n") + "\n"
+
+
 def cmd_init(cfg, a):
     init(cfg)
 
@@ -324,6 +473,11 @@ def cmd_confirm(cfg, a):
         print("ERROR: %s" % e)
         sys.exit(1)
     print(t(cfg, "context.design.confirm.done", sec=a.key, by=a.by.strip(), on=date.today().isoformat() if a.on is None else a.on))
+
+
+def cmd_draft(cfg, a):
+    m = draft_material(cfg)
+    print(json.dumps(m, ensure_ascii=False, indent=2) if a.json else draft_markdown(cfg, m), end="\n" if a.json else "")
 
 
 def _quiet(fn, *a):
@@ -408,6 +562,7 @@ def selftest():
     assert t(cv, "context.design.h.feel") != t("en", "context.design.h.feel"), "vi heading differs from en"
     shutil.rmtree(d, ignore_errors=True)
     selftest_check()
+    selftest_draft()
     print("design.py selftest OK")
 
 
@@ -495,6 +650,64 @@ def selftest_check():
     shutil.rmtree(d, ignore_errors=True)
 
 
+def selftest_draft():
+    import shutil
+    sys.path.insert(0, str(HERE))
+    import context
+    # empty project: every key there, empty values, no exception, JSON-able, Markdown has one heading per key
+    d, cfg = _fixture()
+    m = draft_material(cfg)
+    assert set(m) == {"context", "decisions", "explorations", "screens", "current"}, m
+    assert m["context"] == {} and m["decisions"] == [] and m["explorations"] == [] and m["screens"] == {} and m["current"] == {}, m
+    json.dumps(m)
+    md = draft_markdown(cfg, m)
+    assert md.count("\n## ") == 5 and "context.design" not in md, md
+    shutil.rmtree(d, ignore_errors=True)
+    # a project with one of each source
+    d = Path(tempfile.mkdtemp(prefix="design-draft-"))
+    (d / "kit.config.json").write_text(json.dumps({"apps": [{"id": "web", "path": "apps/web"}, {"id": "mob", "path": "apps/mob"}]}))
+    cfg = load(d)
+    cd = context.cdir(cfg)
+    cd.mkdir(parents=True)
+    (cd / "product-overview.md").write_text("# Overview\n\nA calm tool for planners.\n")
+    did, _ = dec.add_decision(cfg, "Dense tables", status="approved", by="Lan", scope="web", decision="Tables are dense, 32px rows.")
+    dec.add_decision(cfg, "Maybe dark", status="proposed")   # not approved: left out
+    ex = d / "docs" / "explorations" / "q"
+    ex.mkdir(parents=True)
+    (ex / "decision.md").write_text("# Decision: Q\n\n" + t(cfg, "explore.decisionMdChosen", id="B", name="Split view") + "\n\nWhy.\n")
+    (d / "docs" / "validation" / "web" / "20261206-100000" / "shots").mkdir(parents=True)
+    vd = d / "docs" / "validation" / "web"
+    (vd / "plan.json").write_text(json.dumps({"screens": [{"id": "S01", "name": "Home", "route": ""}, {"id": "S02", "name": "Lost", "route": "#/x"}]}))
+    (vd / "20261206-100000" / "report.json").write_text(json.dumps({"app": "web", "run": "20261206-100000", "shotsDir": "docs/validation/web/20261206-100000/shots"}))
+    for n in ("s01__open__1280__light.png", "s01__default__1280__light.png"):
+        (vd / "20261206-100000" / "shots" / n).write_bytes(b"x")
+    (d / "docs" / "handover" / "7").mkdir(parents=True)
+    (d / "docs" / "handover" / "7" / "pkg.json").write_text(json.dumps({"app": "web", "figma_file": "https://www.figma.com/design/K/x?t=1", "figma_board": "1:2"}))
+    _quiet(init, cfg)
+    m = draft_material(cfg)
+    assert list(m["context"]) == ["product-overview.md"] and "calm tool" in m["context"]["product-overview.md"], m["context"]
+    assert [x["id"] for x in m["decisions"]] == [did] and m["decisions"][0]["decision"] == "Tables are dense, 32px rows.", m["decisions"]
+    assert m["decisions"][0]["scope"] == "web" and m["decisions"][0]["title"] == "Dense tables" and m["decisions"][0]["status"] == "approved"
+    assert m["explorations"] == [{"path": "docs/explorations/q/decision.md", "chosen": "**Chosen direction:** B · Split view"}], m["explorations"]
+    w = m["screens"]["web"]
+    assert w["run"] == "20261206-100000" and w["figma"] == "https://www.figma.com/design/K/x?t=1&node-id=1-2", w
+    assert w["screens"] == [{"id": "S01", "name": "Home", "route": "", "capture": "docs/validation/web/20261206-100000/shots/s01__default__1280__light.png"}], w
+    assert m["screens"]["mob"] == {"run": "", "screens": [], "figma": ""}, m["screens"]
+    assert set(m["current"]) == set(KEYS), "the sections of the existing DESIGN.md"
+    assert json.loads(json.dumps(m, ensure_ascii=False)) == m
+    for lang in ("en", "vi"):
+        md = draft_markdown(dict(cfg, language=lang), m)
+        assert md.count("\n## ") == 5 and "context.design" not in md and "Split view" in md and "s01__default" in md, (lang, md)
+    # CLI: Markdown by default, JSON with --json, nothing written
+    before = sorted(p.name for p in d.rglob("*") if p.is_file())
+    _, out = _quiet(cmd_draft, cfg, argparse.Namespace(json=False))
+    assert out.startswith(t(cfg, "context.design.draft.title")) and "Dense tables" in out, out
+    _, out = _quiet(cmd_draft, cfg, argparse.Namespace(json=True))
+    assert json.loads(out)["decisions"][0]["id"] == did
+    assert sorted(p.name for p in d.rglob("*") if p.is_file()) == before, "draft writes nothing"
+    shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
     if "--selftest" in sys.argv:
         selftest()
@@ -509,9 +722,11 @@ def main():
     c.add_argument("key", choices=KEYS)
     c.add_argument("--by", required=True, help="name of the person who confirms")
     c.add_argument("--on", help="date YYYY-MM-DD (default: today)")
+    d = sub.add_parser("draft", help="print the material to draft DESIGN.md from (writes nothing)")
+    d.add_argument("--json", action="store_true", help="JSON instead of Markdown")
     a = ap.parse_args()
     cfg = load()
-    {"init": cmd_init, "update": cmd_update, "check": cmd_check, "confirm": cmd_confirm}[a.cmd](cfg, a)
+    {"init": cmd_init, "update": cmd_update, "check": cmd_check, "confirm": cmd_confirm, "draft": cmd_draft}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":
