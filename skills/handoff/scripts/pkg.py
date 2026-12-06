@@ -95,8 +95,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 KIT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(KIT / "scripts"))
+sys.path.insert(0, str(KIT / "skills" / "context" / "scripts"))
 from kitconf import load, t, version_label, spec_files, csv_header, for_app  # noqa: E402
 import kitconf  # noqa: E402
+import design  # noqa: E402   (design.py imports pkg only inside a function, so this is no cycle)
 
 ANNOTATE = KIT / "skills" / "annotate" / "scripts"
 CAPTURE = ANNOTATE / "capture.js"
@@ -1053,7 +1055,12 @@ def agents(cfg, pkg, pc, archived, label=None):
         if has("tokens.json"):
             n += 1
             L.append(t(cfg, "handoff.agents.srcTokens", n=n, ds=label or "—"))
-        L += [t(cfg, "handoff.agents.srcProto", n=n + 1), "", t(cfg, "handoff.agents.buildRules")]
+        n += 1
+        L.append(t(cfg, "handoff.agents.srcProto", n=n))
+        if has("DESIGN.md"):   # last source: how a part looks when no source above draws it, never whether it exists
+            n += 1
+            L.append(t(cfg, "handoff.agents.srcDesign", n=n))
+        L += ["", t(cfg, "handoff.agents.buildRules")]
         if has("gaps.md"):
             L.append(t(cfg, "handoff.agents.gaps"))
     L += ["", t(cfg, "handoff.agents.tokens", ds=label or "—", prefix=prefix, local=cfg["local"]["prefix"]),
@@ -1070,13 +1077,31 @@ def write_tokens(cfg, pkg, label=""):
     if not b or "://" in b:
         print("WARN:  handoff.tokens is on but ds.json > css.bundle is not a local file: tokens.json not written")
         return
+    all_tokens = kitconf.css_tokens(cfg)
+    if not all_tokens and not Path(kitconf.ds_path(cfg, b)).is_file():
+        print(f"WARN:  handoff.tokens is on but the css.bundle file is not there ({b}): tokens.json not written")
+        return
     tk = ds.get("tokens") or {}
     prefixes = list((tk.get("roles") or {}).values()) + list((tk.get("scale") or {}).values()) + list(cfg["handoff"].get("tokensInclude") or [])
-    out = {name: v for name, v in kitconf.css_tokens(cfg).items() if any(name.startswith(x) for x in prefixes)}
+    out = {name: v for name, v in all_tokens.items() if any(name.startswith(x) for x in prefixes)}
     doc = {"ds": label or ds.get("label", ""), "mode": "light (:root)", "count": len(out),
            "note": "Resolved values; ref is the original definition. Use the token name, never the raw value.", "tokens": out}
     (pkg / "tokens.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"tokens.json: {len(out)} tokens ({(pkg / 'tokens.json').stat().st_size / 1024:.0f} KB)")
+
+
+def pack_design(cfg, pkg, pc):
+    """handoff.design: DESIGN.md in the package, packed from the project's DESIGN.md (confirmed sections only). True when
+    pkg/DESIGN.md is there after the call. No project file, handoff.design false or nothing confirmed: nothing is written
+    and an earlier packed copy is removed (it must not ship content the project no longer stands behind)."""
+    out = pkg / "DESIGN.md"
+    if not cfg["handoff"].get("design", True) or not design.design_path(cfg).is_file():
+        if out.is_file() and design._is_pack(out):
+            out.unlink()
+        return False
+    r = design.pack(cfg, pc.get("app") or None, out, (pkg / "tokens.json").is_file())
+    print("\n".join(design.pack_report(cfg, r, out)))
+    return r["packed"]
 
 
 def write_gaps(cfg, pkg):
@@ -1126,7 +1151,7 @@ def file_refs(pkg):
     """(errors, warnings): file references in README, AGENTS, spec/*.md and the changelog that point to no file.
     The changelog may name files of earlier versions, so its misses are warnings."""
     err, warn = [], []
-    files = [pkg / "README.md", pkg / "AGENTS.md"] + sorted((pkg / "spec").glob("*.md")) + [pkg / "requirements" / "changelog.md"]
+    files = [pkg / "README.md", pkg / "AGENTS.md", pkg / "DESIGN.md"] + sorted((pkg / "spec").glob("*.md")) + [pkg / "requirements" / "changelog.md"]
     for f in files:
         if not f.is_file():
             continue
@@ -1193,6 +1218,7 @@ def cmd_finalize(a):
     print(f"DS label: {label or '(none)'} (from {source or 'nothing'}; handoff.dsLabel = {cfg['handoff'].get('dsLabel')})")
     if cfg["handoff"].get("tokens"):
         write_tokens(cfg, pkg, label)
+    pack_design(cfg, pkg, pc)
     if cfg["handoff"].get("gaps", True) and (pkg / "spec" / "index.md").is_file():
         write_gaps(cfg, pkg)
     copy_anatomy(pc, a.config, pkg)
@@ -1443,6 +1469,53 @@ def selftest_build():
     agents(cfg, pkg, {"pbi": "1", "title": "T", "version": "1.0.0"}, [], "Acme DS 2.0.0")
     ag = (pkg / "AGENTS.md").read_text()
     assert t(cfg, "handoff.agents.buildTitle") in ag and "anatomy/<" not in ag and "tokens.json" not in ag and t(cfg, "handoff.agents.gaps") not in ag, ag
+    # DESIGN.md (handoff.design): packed only when the project file has a confirmed section; AGENTS.md then lists it last
+    import contextlib, io
+    def quiet(fn, *a):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn(*a)
+    pcd = {"pbi": "1", "title": "T", "version": "1.0.0"}
+    pd = lambda: quiet(pack_design, cfg, pkg, pcd)
+    refs = lambda: [e for e in file_refs(pkg)[0] if e.startswith("DESIGN.md")]   # AGENTS.md of this fixture names files it has not got
+    ag_src = lambda: (agents(cfg, pkg, pcd, [], "Acme DS 2.0.0"), (pkg / "AGENTS.md").read_text())[1]
+    quiet(design.init, cfg)
+    assert pd() is False and not (pkg / "DESIGN.md").exists(), "nothing confirmed: nothing packed"
+    assert t(cfg, "handoff.agents.srcDesign", n=9) not in ag_src() and "DESIGN.md" not in ag_src(), "no srcDesign line without pkg/DESIGN.md"
+    f = design.design_path(cfg)
+    f.write_text(f.read_text().replace("<!-- kit:design:section thesis -->", "<!-- kit:design:section thesis -->\n\nCalm and dense."))
+    quiet(design.confirm, cfg, "thesis", "Lan", "2026-12-06")
+    (pkg / "tokens.json").write_text("{}")
+    (pkg / "gaps.md").write_text("# g\n")
+    (pkg / "anatomy" / "FR-01.md").write_text("# a\n")
+    cfg["handoff"]["design"] = False
+    assert pd() is False and not (pkg / "DESIGN.md").exists(), "handoff.design false: not packed"
+    cfg["handoff"]["design"] = True
+    assert pd() is True and "Calm and dense." in (pkg / "DESIGN.md").read_text()
+    assert refs() == [], refs()
+    (pkg / "DESIGN.md").write_text((pkg / "DESIGN.md").read_text() + "\nSee `spec/gone.md`.\n")
+    assert refs() == ["DESIGN.md: spec/gone.md is not in the package"], refs()
+    pd()
+    ag = ag_src()
+    src_d = t(cfg, "handoff.agents.srcDesign", n=5)
+    assert src_d in ag and ag.index(t(cfg, "handoff.agents.srcProto", n=4)) < ag.index(src_d) < ag.index(t(cfg, "handoff.agents.buildRules")), ag
+    assert t(cfg, "handoff.agents.buildRules") in ag, "build rules unchanged"
+    (pkg / "tokens.json").unlink()
+    assert t(cfg, "handoff.agents.srcDesign", n=4) in ag_src() and t(cfg, "handoff.agents.srcProto", n=3) in ag_src(), "numbering follows the sources present"
+    # confirmation removed: the earlier copy goes, the AGENTS.md line with it; no project file: nothing
+    f.write_text(re.sub(r"^<!-- kit:design:confirmed .*\n", "", f.read_text(), flags=re.M))
+    assert pd() is False and not (pkg / "DESIGN.md").exists(), "an earlier copy is removed"
+    assert "DESIGN.md" not in ag_src()
+    quiet(design.confirm, cfg, "thesis", "Lan", "2026-12-06")
+    assert pd() is True and (pkg / "DESIGN.md").is_file(), "set-up for the next case"
+    f.unlink()
+    assert pd() is False and not (pkg / "DESIGN.md").exists(), "no project DESIGN.md: nothing, an earlier copy removed"
+    # write_tokens: a local css.bundle that is missing writes nothing (WARN), the same as a URL bundle
+    (pkg / "tokens.json").unlink(missing_ok=True)
+    (d / "ds" / "acme" / "ds.json").write_text(json.dumps({"name": "acme", "css": {"bundle": "dist/gone.css"}, "tokens": {"prefix": "--a-"}}))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        write_tokens(load(d), pkg, "x")
+    assert not (pkg / "tokens.json").exists() and buf.getvalue().startswith("WARN:") and "gone.css" in buf.getvalue(), buf.getvalue()
     shutil.rmtree(d, ignore_errors=True)
 
 

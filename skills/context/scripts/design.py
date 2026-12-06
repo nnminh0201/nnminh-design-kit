@@ -648,15 +648,19 @@ def cmd_draft(cfg, a):
     print(json.dumps(m, ensure_ascii=False, indent=2) if a.json else draft_markdown(cfg, m), end="\n" if a.json else "")
 
 
-def cmd_pack(cfg, a):
-    r = pack(cfg, a.app, Path(a.out), a.tokens_json)
+def pack_report(cfg, r, out):
+    """The WARN / NOTE / done lines for a pack() result (shared by `design.py pack` and `pkg.py finalize`)."""
     lines = ["WARN: " + t(cfg, "context.design.pack.leftOut", sec=k) for k in r["left_out"]]
     lines += ["WARN: " + t(cfg, "context.design.pack.refDropped", screen=x) for x in r["refs_dropped"]]
     lines += ["WARN: " + t(cfg, "context.design.pack.unresolved", token=x) for x in r["unresolved"]]
-    lines.append(t(cfg, "context.design.pack.done", file=a.out, n=len(r["sections"]), obs=r["observed_dropped"]) if r["packed"]
+    lines.append(t(cfg, "context.design.pack.done", file=out, n=len(r["sections"]), obs=r["observed_dropped"]) if r["packed"]
                  else "NOTE: " + t(cfg, "context.design.pack.nothing")
-                 + (" " + t(cfg, "context.design.pack.removedOld", file=a.out) if r["removed"] else ""))
-    print("\n".join(lines))
+                 + (" " + t(cfg, "context.design.pack.removedOld", file=out) if r["removed"] else ""))
+    return lines
+
+
+def cmd_pack(cfg, a):
+    print("\n".join(pack_report(cfg, pack(cfg, a.app, Path(a.out), a.tokens_json), a.out)))
 
 
 def _quiet(fn, *a):
