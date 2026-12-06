@@ -38,6 +38,7 @@ KIT = HERE.parents[2]
 sys.path.insert(0, str(KIT / "scripts"))
 sys.path.insert(0, str(KIT / "skills" / "document" / "scripts"))
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(KIT / "skills" / "handoff" / "scripts"))
 import kitconf  # noqa: E402
 from kitconf import load, t  # noqa: E402
 import catalog  # noqa: E402
@@ -341,7 +342,7 @@ def _chosen_line(cfg, text):
 
 def _board_link(cfg, app_id):
     """Figma board link of the app: figma_file and figma_board of the newest <handoff.dir>/*/pkg.json for the app (written by
-    wireflow setmap); "" when none."""
+    wireflow setmap), built by pkg.board_url; "" when none."""
     base = Path(cfg["_root"]) / cfg["handoff"]["dir"]
     best = None
     for f in sorted(base.glob("*/pkg.json")) if base.is_dir() else []:
@@ -354,9 +355,8 @@ def _board_link(cfg, app_id):
                 best = (f.stat().st_mtime, pc)
     if not best:
         return ""
-    pc = best[1]
-    b = re.sub(r"([?&])node-id=[^&]*", "", pc["figma_file"]).rstrip("?&")
-    return b + ("&" if "?" in b else "?") + "node-id=" + str(pc["figma_board"]).replace(":", "-")
+    import pkg   # the same link as the handoff package gives; here, not at the top: pkg.py is a large module
+    return pkg.board_url(best[1])
 
 
 def _app_screens(cfg, app_id):
@@ -375,10 +375,13 @@ def _app_screens(cfg, app_id):
         plan = json.loads((d / "plan.json").read_text(encoding="utf-8")) if (d / "plan.json").is_file() else {}
     except ValueError:
         return out
+    failed = {str(r[1]).split(" · ")[0] for r in rep.get("fail") or [] if len(r) > 1 and r[0] not in ("flow", "rule")}   # where = "<screen id> · <state> · ..."
     shots = Path(rep.get("shotsDir") or run / "shots")
     shots = shots if shots.is_absolute() else Path(cfg["_root"]) / shots
     pngs = sorted(p.name for p in shots.glob("*.png")) if shots.is_dir() else []
     for sc in plan.get("screens") or []:
+        if sc.get("id") in failed:   # a reference screen must have passed validate
+            continue
         mine = [n for n in pngs if n.startswith(_slug(sc.get("id")) + "__")]
         if not mine:
             continue
@@ -391,7 +394,7 @@ def _app_screens(cfg, app_id):
 def draft_material(cfg):
     """Everything an agent reads to draft the sections of DESIGN.md; no prose of its own. Every key is always there:
     context {file: text}, decisions [approved and implemented], explorations [decision.md and its chosen line],
-    screens {app: {run, figma, screens}}, current (parse of DESIGN.md, {} when there is none)."""
+    screens {app: {run, figma, screens}}, decisionErrors [decision files that do not parse], current (parse of DESIGN.md, {} when there is none)."""
     import context   # here, not at the top: context imports this module
     root = Path(cfg["_root"])
     cd = context.cdir(cfg)
@@ -400,7 +403,7 @@ def draft_material(cfg):
         f = cd / (name + ".md")
         if f.is_file():
             ctx[name + ".md"] = f.read_text(encoding="utf-8")
-    recs, _errs = dec.load_all(cfg)
+    recs, derrs = dec.load_all(cfg)
     decisions = [{"id": r["id"], "title": r["title"], "status": r["status"], "decision": _decision_text(cfg, r), "scope": r["scope"]}
                  for r in recs if r["status"] in ("approved", "implemented")]
     ex = []
@@ -413,7 +416,7 @@ def draft_material(cfg):
             screens[a["id"]] = dict(_app_screens(cfg, a["id"]), figma=_board_link(cfg, a["id"]))
     f = design_path(cfg)
     cur = parse(f.read_text(encoding="utf-8")) if f.is_file() else {}
-    return {"context": ctx, "decisions": decisions, "explorations": ex, "screens": screens, "current": cur}
+    return {"context": ctx, "decisions": decisions, "decisionErrors": derrs, "explorations": ex, "screens": screens, "current": cur}
 
 
 def draft_markdown(cfg, m):
@@ -435,6 +438,8 @@ def draft_markdown(cfg, m):
             L.extend(["### %s · %s (%s)" % (d["id"], d["title"], d["status"]), ""]
                      + (["%s %s" % (t(cfg, "context.design.draft.scope"), d["scope"]), ""] if d["scope"] else [])
                      + [d["decision"] or none, ""])
+    if sect("decisionErrors"):
+        L.extend(["WARN: " + e for e in m["decisionErrors"]] + [""])
     if sect("explorations"):
         L.extend(["- %s: %s" % (e["path"], e["chosen"] or none) for e in m["explorations"]] + [""])
     if sect("screens"):
@@ -657,11 +662,11 @@ def selftest_draft():
     # empty project: every key there, empty values, no exception, JSON-able, Markdown has one heading per key
     d, cfg = _fixture()
     m = draft_material(cfg)
-    assert set(m) == {"context", "decisions", "explorations", "screens", "current"}, m
-    assert m["context"] == {} and m["decisions"] == [] and m["explorations"] == [] and m["screens"] == {} and m["current"] == {}, m
+    assert set(m) == {"context", "decisions", "decisionErrors", "explorations", "screens", "current"}, m
+    assert m["context"] == {} and m["decisions"] == [] and m["decisionErrors"] == [] and m["explorations"] == [] and m["screens"] == {} and m["current"] == {}, m
     json.dumps(m)
     md = draft_markdown(cfg, m)
-    assert md.count("\n## ") == 5 and "context.design" not in md, md
+    assert md.count("\n## ") == 6 and "context.design" not in md and "WARN:" not in md, md
     shutil.rmtree(d, ignore_errors=True)
     # a project with one of each source
     d = Path(tempfile.mkdtemp(prefix="design-draft-"))
@@ -681,6 +686,15 @@ def selftest_draft():
     (vd / "20261206-100000" / "report.json").write_text(json.dumps({"app": "web", "run": "20261206-100000", "shotsDir": "docs/validation/web/20261206-100000/shots"}))
     for n in ("s01__open__1280__light.png", "s01__default__1280__light.png"):
         (vd / "20261206-100000" / "shots" / n).write_bytes(b"x")
+    # a screen listed in report.fail is not a validated screen; a fail of another kind (flow) does not hide a screen
+    vd.joinpath("plan.json").write_text(json.dumps({"screens": [{"id": "S01", "name": "Home", "route": ""}, {"id": "S02", "name": "Lost", "route": "#/x"},
+                                                                {"id": "S03", "name": "Broken", "route": "#/b"}, {"id": "S04", "name": "Flowy", "route": "#/f"}]}))
+    for n in ("s03__default__1280__light.png", "s04__default__1280__light.png"):
+        (vd / "20261206-100000" / "shots" / n).write_bytes(b"x")
+    (vd / "20261206-100000" / "report.json").write_text(json.dumps({
+        "app": "web", "run": "20261206-100000", "shotsDir": "docs/validation/web/20261206-100000/shots",
+        "fail": [["a11y", "S03 · default · 1280px · light", "x", "a11y|S03"], ["flow", "S04 · checkout", "step 2", "flow|S04 · checkout"]]}))
+    (dec.ddir(cfg) / "D-099-broken.md").write_text("no header here\n")   # a decision file that does not parse
     (d / "docs" / "handover" / "7").mkdir(parents=True)
     (d / "docs" / "handover" / "7" / "pkg.json").write_text(json.dumps({"app": "web", "figma_file": "https://www.figma.com/design/K/x?t=1", "figma_board": "1:2"}))
     _quiet(init, cfg)
@@ -691,13 +705,16 @@ def selftest_draft():
     assert m["explorations"] == [{"path": "docs/explorations/q/decision.md", "chosen": "**Chosen direction:** B · Split view"}], m["explorations"]
     w = m["screens"]["web"]
     assert w["run"] == "20261206-100000" and w["figma"] == "https://www.figma.com/design/K/x?t=1&node-id=1-2", w
-    assert w["screens"] == [{"id": "S01", "name": "Home", "route": "", "capture": "docs/validation/web/20261206-100000/shots/s01__default__1280__light.png"}], w
+    assert [x["id"] for x in w["screens"]] == ["S01", "S04"] and w["screens"][0]["capture"] == "docs/validation/web/20261206-100000/shots/s01__default__1280__light.png", w
+    assert len(m["decisionErrors"]) == 1 and "D-099-broken.md" in m["decisionErrors"][0], m["decisionErrors"]
+    assert [x["id"] for x in m["decisions"]] == [did], "the readable decision is still there"
     assert m["screens"]["mob"] == {"run": "", "screens": [], "figma": ""}, m["screens"]
     assert set(m["current"]) == set(KEYS), "the sections of the existing DESIGN.md"
     assert json.loads(json.dumps(m, ensure_ascii=False)) == m
     for lang in ("en", "vi"):
         md = draft_markdown(dict(cfg, language=lang), m)
-        assert md.count("\n## ") == 5 and "context.design" not in md and "Split view" in md and "s01__default" in md, (lang, md)
+        assert md.count("\n## ") == 6 and "context.design" not in md and "Split view" in md and "s01__default" in md, (lang, md)
+        assert "WARN: " + m["decisionErrors"][0] in md and "S03" not in md, (lang, md)
     # CLI: Markdown by default, JSON with --json, nothing written
     before = sorted(p.name for p in d.rglob("*") if p.is_file())
     _, out = _quiet(cmd_draft, cfg, argparse.Namespace(json=False))

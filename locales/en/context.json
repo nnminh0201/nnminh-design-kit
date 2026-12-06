@@ -77,6 +77,7 @@
   "context.design.draft.intro": "Read this, then write each section of DESIGN.md in your own words, with a source for every claim; mark anything inferred as (observed: source). Do not confirm a section yourself: a person does that with design.py confirm.",
   "context.design.draft.h.context": "Product context",
   "context.design.draft.h.decisions": "Decisions (approved and implemented)",
+  "context.design.draft.h.decisionErrors": "Decision files that could not be read",
   "context.design.draft.h.explorations": "Explorations (chosen directions)",
   "context.design.draft.h.screens": "Validated screens per app",
   "context.design.draft.h.current": "DESIGN.md now",
