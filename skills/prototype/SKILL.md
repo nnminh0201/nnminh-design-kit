@@ -32,6 +32,7 @@ The note and the profile disagree, or neither covers the request: ask which one 
 - Load `kit.config.json` (`python3 <kit>/scripts/kitconf.py`). Missing → `kickoff`. No DS profile → `adopt`. Note `stack`, the target app in `apps[]` and its `type`.
 - Read the DS profile (`ds.json`, `catalog.md`) and the rules (`rules.py list`, above; the DS `rules.md` only when the output says so). The rules override everything else here. The user states a new rule while you build → record it through `context` (decision, then `rules.py add`), never only in the app.
 - Product context (`paths.context`, see `context`): `python3 <kit>/skills/context/scripts/context.py summary`; read UX principles, business rules, constraints and the `approved` decisions in scope. Building against an approved decision → stop and ask; never silently override it.
+- DESIGN.md (`paths.design`) when present: read sections thesis to references and open at least one reference screen of the same screen type before building. It gives intent and composition; DS names and values come from the profile, and rules win over it. Missing → continue, suggest `context` once. A change it needs is a decision first (`context`); never edit it from here.
 ## Step 1. Read the input
 
 - Input: the written request, or the wave handed over by `define` (R-ids, S-ids, assumptions, page and component decisions; reuse them, do not ask again).

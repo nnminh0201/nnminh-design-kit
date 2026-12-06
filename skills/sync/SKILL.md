@@ -39,6 +39,8 @@ Script: `python3 <kit>/skills/sync/scripts/sync_ds.py` (`status`, `changes`, `ap
    | `react`, `vue` | Bump the DS package to the target version (or copy the new bundle where `src/index.css` imports it). Re-map the Tailwind theme only if the DS changelog renames tokens. Run `apps[].build`. |
 
    `apps[].build` is set (`multi`, `spa`): run it after the change, then `apps[].check` if set.
+
+   The project has a DESIGN.md (`paths.design`): after `apply`, run `python3 <kit>/skills/context/scripts/design.py update`, then `design.py check`, and put its WARN lines in the report. Never edit its confirmed sections here.
 5. **Control inventory.** For each control type in the DS `catalog`, put every use in exactly one group:
 
    | Group | How to recognise it | Action |
