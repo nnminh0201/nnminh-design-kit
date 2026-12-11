@@ -175,6 +175,16 @@ def main():
     run([PY, KIT / "scripts/kitconf.py", "check"], d)
     out = run([PY, KIT / "scripts/kitconf.py", "skills"], d)
     check("handoff" in out and "sonnet" in out, "skills.<name> model/effort hints", out)
+    CS = S / "kickoff/scripts/claude_settings.py"
+    run([PY, CS, "effort", "medium", "--root", d], d)
+    sf = d / ".claude/settings.json"
+    check(json.loads(sf.read_text()) == {"effortLevel": "medium"}, "kickoff: claude_settings.py writes effortLevel")
+    before = sf.read_bytes()
+    out = run([PY, CS, "effort", "max", "--root", d], d, expect=1)
+    check(sf.read_bytes() == before and "ERROR" in out, "kickoff: claude_settings.py refuses max, file unchanged", out)
+    ks = (S / "kickoff/SKILL.md").read_text(encoding="utf-8")
+    check("claude_settings.py" in ks and "keeps Claude's default" in ks, "kickoff SKILL.md has the effort step")
+    shutil.rmtree(d / ".claude")
 
     # wave status file and the next step (waves.py, kitconf.py next, brief.skip)
     stage("waves and next")

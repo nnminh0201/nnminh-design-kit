@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.18.0 · 2026-12-11
+Every skill ran at the effort level of the session, so a mechanical step such as drafting an email or syncing a DS cost as much as a design decision. The skills that only follow a script now ask for a lower level, and a new project can set its own default.
+
+Added
+- `effort` in the frontmatter of six skills: `share` and `kickoff` `low`; `sync`, `handoff`, `document` and `wireflow` `medium`. No other skill carries one. Trade-off: the level applies to the skill's own turn and replaces the session level in both directions, so a user who runs `/effort high` gets `low` while `share` runs. `tests/e2e.py` pins the mapping and fails when another skill gets `effort` or any skill gets `model`.
+- `skills/kickoff/scripts/claude_settings.py effort <low|medium|high|xhigh> [--root <dir>]` writes `effortLevel` into `.claude/settings.json`. It keeps other keys, their order and the indentation, creates the file when missing, and refuses `max`, a file that is not valid JSON and a top level that is not an object, without writing. It prints one line that says user-level settings ignore `effortLevel` for newer models.
+- `kickoff` step 6c asks once for the default effort (keep Claude's default, `low`, `medium`, `high`) and runs the script when the user picks a level. Keeping the default writes nothing.
+- `docs/authoring.md` and `docs/config.md` describe the frontmatter `effort` and how it relates to `skills.<name>.effort`.
+
+Not done on purpose
+- No `model` in any frontmatter: a model name goes stale, and a skill that switches the model mid-session changes the quality of the work. Projects choose it in `kit.config.json > skills`.
+- `skills.<name>` is unchanged: it steers work handed to a sub-agent and does not override the frontmatter `effort`.
+- Support of the `effort` frontmatter key in every Claude Code version is not confirmed here; a version that ignores it runs the skill at the session level.
+
+Upgrade
+- A kit update brings the frontmatter. A project sets `effortLevel` only when the user answers the `kickoff` question or runs the script.
+
+Tests: `claude_settings.py --selftest`, the frontmatter check of every skill and the `claude_settings.py` run on the fixture project in `tests/e2e.py`.
+
 ## 0.17.0 · 2026-12-11
 `brief` routed a request by what the user said and knew nothing about the project: it could not say "wave 1 is built, the next job is `annotate`", the plan of `define` was Markdown for people only, and a project with skills of its own (or kit skills it must avoid) had to keep that routing by hand in its `CLAUDE.md`. The kit now keeps the status of each wave in a file, prints the next step from the project state, and lets a project declare its own skills and the kit skills it skips.
 

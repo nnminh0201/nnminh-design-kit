@@ -76,6 +76,15 @@ Create each file only if it does not exist; otherwise ask (merge, skip or overwr
 ## Step 6b. Dress the skeleton with the DS
 The templates are DS-agnostic: their shell uses neutral `app-*` classes styled only with the shadcn alias variables. Before handing over, swap the shell parts for DS components from `catalog.md` (top bar, navigation rail / bottom tab bar, icon button, list, card), keeping the router and IDs. In `react`/`vue`, use the components named in `components.map`. Then run `review`'s `audit_app.py`: no native control without a DS class, no hard-coded value.
 
+## Step 6c. Default effort (optional)
+
+Step 2 already holds the four questions it allows, so ask this one on its own (one AskUserQuestion): "Default effort for sessions in this project?" Options: `keep Claude's default` (writes nothing), `low`, `medium`, `high`.
+
+- The user picks a level: from the project root run `python3 <kit>/skills/kickoff/scripts/claude_settings.py effort <level>` and report its one line. It writes `effortLevel` into `.claude/settings.json` and keeps every other key.
+- The user keeps Claude's default: write nothing.
+- Never choose a level for the user. `max` is not offered: it is not a persistent level.
+- A skill with its own `effort` in the frontmatter (see `docs/authoring.md`) replaces this level for its own turn.
+
 ## Step 7. Smoke test
 
 | Stack | Test |

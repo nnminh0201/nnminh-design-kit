@@ -45,7 +45,7 @@ Known trade-off: the frontmatter level replaces the session level in both direct
 ### 2. `skills/kickoff/scripts/claude_settings.py`
 `claude_settings.py effort <low|medium|high|xhigh> [--root <dir>]` writes `effortLevel` into `<root>/.claude/settings.json` (default root: the project root found by `kitconf`). It creates the file when it is missing, keeps every other key and the file's key order, refuses `max` and any other value, and exits 1 with `ERROR:` without writing when the file is not valid JSON. `--selftest` checks create, merge, refusal of `max`, refusal of an invalid file. Prints one line, including that user-level settings ignore `effortLevel` for newer models (use `/effort` there).
 
-`skills/kickoff/SKILL.md` gets one step after the project is set up: ask once, in the same question round as the others, "Default effort for sessions in this project?" with: keep Claude's default (writes nothing), `low`, `medium`, `high`. Never choose for the user; never write when the user keeps the default.
+`skills/kickoff/SKILL.md` gets one step after the project is set up: ask once, as one question of its own after the project files, because step 2 already holds the four questions it allows, "Default effort for sessions in this project?" with: keep Claude's default (writes nothing), `low`, `medium`, `high`. Never choose for the user; never write when the user keeps the default.
 
 ### 3. Docs, version, tests
 - `docs/authoring.md`: the "Model and effort" rule keeps "never a model name"; add that a mechanical skill may carry `effort` in its frontmatter and that the table in this design lists which.
