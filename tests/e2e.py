@@ -950,6 +950,20 @@ def main():
                   "validate status: a changed file of the app makes the report stale, and names the file", out)
             fpj = json.loads((sorted(vd.glob("2*/"))[-1] / "report.json").read_text())["fingerprint"]
             check(fpj["files"] and fpj["params"]["rules"] is True and fpj["kit"], "validate run: report.json carries the fingerprint", json.dumps(fpj)[:600])
+            # validate.js --shots-only --only: shots of the listed screens, no checks, no flows (before/after shots)
+            so = d / "shots-only"
+            write(so / "plan.json", json.dumps({"screens": [{"id": "S01", "route": ""}, {"id": "S02", "route": ""}],
+                                                "flows": [{"name": "f", "steps": [{"expectVisible": "#open"}]}]}))
+            VJ = ["node", S / "validate/scripts/validate.js", "--url", base2 + "index.html", "--plan", so / "plan.json",
+                  "--out", so / "out", "--viewports", "390", "--shots-only"]
+            out = run(VJ + ["--only", "S01"], d)
+            sres = json.loads((so / "out/results.json").read_text())
+            it0 = sres["items"][0] if sres["items"] else {}
+            check(len(sres["items"]) == 1 and it0.get("screen") == "S01" and (so / "out/shots" / it0.get("shot", "none")).is_file()
+                  and "axe" not in it0 and "focus" not in it0 and not sres["flows"],
+                  "validate.js --shots-only --only: one screen, a shot, no axe, no focus check, no flows", json.dumps(sres)[:1500])
+            out = run(VJ + ["--only", "S99"], d, expect=1)
+            check("ERROR" in out and "S99" in out, "validate.js --only: an id that is not in the plan stops with an ERROR line", out)
         finally:
             srv2.shutdown()
 
