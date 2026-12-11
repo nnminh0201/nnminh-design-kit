@@ -5,7 +5,7 @@ Every skill ran at the effort level of the session, so a mechanical step such as
 
 Added
 - `effort` in the frontmatter of six skills: `share` and `kickoff` `low`; `sync`, `handoff`, `document` and `wireflow` `medium`. No other skill carries one. Trade-off: the level applies to the skill's own turn and replaces the session level in both directions, so a user who runs `/effort high` gets `low` while `share` runs. `tests/e2e.py` pins the mapping and fails when another skill gets `effort` or any skill gets `model`.
-- `skills/kickoff/scripts/claude_settings.py effort <low|medium|high|xhigh> [--root <dir>]` writes `effortLevel` into `.claude/settings.json`. It keeps other keys, their order and the indentation, creates the file when missing, and refuses `max`, a file that is not valid JSON and a top level that is not an object, without writing. It prints one line that says user-level settings ignore `effortLevel` for newer models.
+- `skills/kickoff/scripts/claude_settings.py effort <low|medium|high|xhigh> [--root <dir>]` writes `effortLevel` into `.claude/settings.json`. It changes only that member (the rest of an existing file stays as written, line endings included), creates the file when missing, and refuses `max`, a file that is not valid JSON and a top level that is not an object, without writing; a file-system error prints `ERROR:`. It prints one line that says user-level settings ignore `effortLevel` for newer models.
 - `kickoff` step 6c asks once for the default effort (keep Claude's default, `low`, `medium`, `high`) and runs the script when the user picks a level. Keeping the default writes nothing.
 - `docs/authoring.md` and `docs/config.md` describe the frontmatter `effort` and how it relates to `skills.<name>.effort`.
 
