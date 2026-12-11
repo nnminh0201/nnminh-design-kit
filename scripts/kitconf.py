@@ -59,6 +59,7 @@ DEFAULTS = {
     "validate": {"touchTarget": {"default": 44, "desktop": 24}, "axePath": None, "setTheme": None,
                  "contentRoot": "main, #app, [role=main]", "threshold": 0.5, "minPixels": 100, "artifactsDir": None},
     "skills": {},
+    "brief": {"routes": [], "skip": {}},
     "rules": {"categories": {}, "groups": []},
     "paths": {"changelog": "CHANGELOG.md", "plans": "docs/plans", "audits": "docs/audits", "explorations": "docs/explorations", "context": "product-context", "validation": "docs/validation", "verify": "docs/verify", "rules": "rules", "design": "DESIGN.md"},
 }
@@ -733,6 +734,18 @@ def _check_profile(ds, ds_dir, rel):
     return errs
 
 
+def brief_routes(cfg):
+    """kit.config.json > brief.routes: the project's own skills [{skill, job, phrases}] (empty list when unset or malformed)."""
+    r = ((cfg or {}).get("brief") or {}).get("routes")
+    return r if isinstance(r, list) else []
+
+
+def brief_skip(cfg):
+    """kit.config.json > brief.skip: {kit skill: reason} the project does not use (empty dict when unset or malformed)."""
+    s = ((cfg or {}).get("brief") or {}).get("skip")
+    return s if isinstance(s, dict) else {}
+
+
 def check(cfg):
     errs = []
     if cfg["stack"] not in STACKS:
@@ -829,6 +842,28 @@ def check(cfg):
             errs.append("skills.%s takes only model and effort" % k)
         elif v.get("effort") and v["effort"] not in EFFORTS:
             errs.append("skills.%s.effort must be one of %s" % (k, ", ".join(EFFORTS)))
+    br = cfg.get("brief") or {}
+    routes = br.get("routes", [])
+    if not isinstance(routes, list):
+        errs.append("brief.routes must be a list of {skill, job, phrases}")
+    else:
+        for i, r in enumerate(routes):
+            if not isinstance(r, dict) or not isinstance(r.get("skill"), str) or not r["skill"] \
+                    or not isinstance(r.get("job"), str) or not r["job"]:
+                errs.append("brief.routes[%d] needs skill and job (strings)" % i)
+            elif r["skill"] in SKILLS:
+                errs.append('brief.routes[%d].skill "%s" is a kit skill name: use a different id' % (i, r["skill"]))
+            elif r.get("phrases") is not None and (not isinstance(r["phrases"], list) or not all(isinstance(x, str) for x in r["phrases"])):
+                errs.append("brief.routes[%d].phrases must be a list of strings" % i)
+    skip = br.get("skip", {})
+    if not isinstance(skip, dict):
+        errs.append("brief.skip must be an object {skill: reason}")
+    else:
+        for k, v in skip.items():
+            if k not in SKILLS:
+                errs.append("brief.skip.%s: unknown skill (skills: %s)" % (k, ", ".join(SKILLS)))
+            elif not isinstance(v, str) or not v.strip():
+                errs.append("brief.skip.%s needs a reason (non-empty string)" % k)
     if not isinstance((cfg.get("local") or {}).get("fields"), dict):
         errs.append("local.fields must be an object {kit field: project field}")
     if (cfg.get("local") or {}).get("vueStyle", "sfc") not in VUE_STYLES:
@@ -925,6 +960,22 @@ def selftest():
     c["skills"] = {"nope": {}, "share": {"effort": "huge"}}
     assert len(check(c)) == 2, check(c)
     c["skills"] = {}
+    # brief.routes / brief.skip: the project's own skills and the kit skills it does not use
+    assert c["brief"] == {"routes": [], "skip": {}} and brief_routes(c) == [] and brief_skip(c) == {}, "brief defaults"
+    c["brief"] = {"routes": [{"skill": "acme-lib", "job": "Manage the library", "phrases": ["update the library"]}],
+                  "skip": {"adopt": "no preset DS here"}}
+    assert check(c) == [], check(c)
+    assert brief_routes(c)[0]["skill"] == "acme-lib" and brief_skip(c) == {"adopt": "no preset DS here"}, "brief helpers"
+    for bad, want in (({"routes": "x"}, "must be a list"), ({"routes": [{"skill": "a"}]}, "needs skill and job"),
+                      ({"routes": [{"skill": "define", "job": "j"}]}, "is a kit skill name"),
+                      ({"routes": [{"skill": "a", "job": "j", "phrases": "x"}]}, "phrases must be a list"),
+                      ({"skip": ["adopt"]}, "must be an object"), ({"skip": {"nope": "x"}}, "unknown skill"),
+                      ({"skip": {"adopt": ""}}, "needs a reason")):
+        c["brief"] = bad
+        e = check(c)
+        assert len(e) == 1 and want in e[0], (bad, e)
+        assert isinstance(brief_routes(c), list) and isinstance(brief_skip(c), dict), "helpers never return a wrong shape"
+    c["brief"] = {"routes": [], "skip": {}}
     # apps[].ds: a second profile with its own version; type page + usedBy
     (d / "ds" / "acme-mobile").mkdir(parents=True)
     (d / "ds" / "acme-mobile" / "ds.json").write_text(json.dumps({"name": "acme-mobile", "label": "Acme Mobile", "version": "3.0.0"}))
