@@ -22,6 +22,7 @@ Never commits, pushes or sends anything.
 """
 import argparse
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -149,6 +150,42 @@ def unblock(data, wave_id, qid):
     w["blocked_by"].remove(qid)
 
 
+def which(data, skill, app=None):
+    """Ids of the waves a task of `skill` may belong to: not dropped, not closed, not blocked, of `app` (the wave's, else
+    the file's) and holding a todo task of the skill. The first open wave wins when it is one of them."""
+    cands = []
+    for w in data["waves"]:
+        if w.get("dropped") or is_closed(w) or w.get("blocked_by"):
+            continue
+        if app and (w.get("app") or data.get("app")) != app:
+            continue
+        if any(t["skill"] == skill and t["status"] == "todo" for t in w["tasks"]):
+            cands.append(w["id"])
+    first = open_wave(data)
+    return [first["id"]] if first and first["id"] in cands else cands
+
+
+PLAN_WAVE = re.compile(r"^### Wave (\S+?):", re.M)
+
+
+def check_file(data, plan_text, known_skills):
+    """WARN strings: the plan file is missing, a wave in the plan and not in the file (or the other way round), a task
+    named with a skill that is neither a kit skill nor a brief.routes id. plan_text is None when the plan file is missing."""
+    out = []
+    ids = {w["id"] for w in data["waves"] if not w.get("dropped")}
+    if plan_text is None:
+        out.append("plan file %s is missing" % data.get("plan"))
+    else:
+        in_plan = set(PLAN_WAVE.findall(plan_text))
+        out += ["wave %s is in the plan but not in the waves file (run waves.py init)" % i for i in sorted(in_plan - ids)]
+        out += ["wave %s is in the waves file but not in the plan" % i for i in sorted(ids - in_plan)]
+    for w in data["waves"]:
+        for t in w["tasks"]:
+            if t["skill"] not in known_skills:
+                out.append("wave %s: task %s is neither a kit skill nor a brief.routes id" % (w["id"], t["skill"]))
+    return out
+
+
 def selftest():
     import tempfile
     from pathlib import Path
@@ -217,6 +254,36 @@ def selftest():
     bad["waves"][0]["tasks"][0]["status"] = "doing"
     save_file(f, bad)
     assert raises(load_file, f), "unknown status in a file"
+    # which: the wave a skill's task belongs to
+    two = lambda a, b: init_waves(plan, "acme-web", [{"id": "1", "name": "A", "tasks": a}, {"id": "2", "name": "B", "tasks": b}])
+    d = two(["prototype", "validate"], ["prototype", "validate"])
+    mark(d, "1", "prototype", "done")
+    assert which(d, "validate") == ["1"], "which: the first open wave wins"
+    assert which(d, "prototype") == ["2"], "which: a done task is no candidate"
+    d["waves"][0]["blocked_by"] = ["Q3"]
+    assert which(d, "validate") == ["2"], "which: a blocked wave is no candidate"
+    assert which(d, "share") == [], "which: none"
+    d = two(["prototype"], ["annotate"])
+    d["waves"][0]["demo"] = {"status": "approved", "by": "Lan Pham", "date": "2026-12-11"}
+    mark(d, "1", "prototype", "done")
+    assert which(d, "annotate") == ["2"], "which: a closed wave is skipped"
+    d = init_waves(plan, "acme-web", [{"id": str(i), "name": "W", "tasks": ["prototype"] if i == 1 else ["annotate"]} for i in (1, 2, 3)])
+    assert which(d, "annotate") == ["2", "3"], "which: several candidates are all returned"
+    d = two(["validate"], ["validate"])
+    d["waves"][0]["app"] = "other-app"
+    assert which(d, "validate", app="acme-web") == ["2"], "which: filters by app"
+
+    # check_file: drift and unknown skills
+    d = init_waves(plan, "acme-web", [{"id": i, "name": "W", "tasks": ["prototype"]} for i in ("0", "1", "2")])
+    text = "### Wave 0: Prep\n### Wave 1: A\n### Wave 4: Z\n"
+    warns = check_file(d, text, {"prototype", "validate"})
+    assert any("wave 4" in w and "plan" in w for w in warns), warns
+    assert any("wave 2" in w and "waves file" in w for w in warns), warns
+    assert not any("wave 0" in w or "wave 1" in w for w in warns), warns
+    d["waves"][0]["tasks"].append({"skill": "nope", "status": "todo"})
+    assert any("nope" in w for w in check_file(d, text, {"prototype"})), "unknown skill"
+    gone = check_file(d, None, {"prototype"})
+    assert any("missing" in w for w in gone) and not any("wave 4" in w for w in gone), "plan file missing"
     print("waves.py selftest OK")
 
 
@@ -297,6 +364,9 @@ def main(argv):
     p = sub.add_parser("demo", help="record the stakeholder demo"); pl(p)
     p.add_argument("wave"); p.add_argument("status", choices=("approved", "not_needed")); p.add_argument("--by", required=True)
     p = sub.add_parser("show", help="print the waves"); pl(p); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("which", help="the wave a skill's task belongs to"); pl(p)
+    p.add_argument("skill"); p.add_argument("--app")
+    p = sub.add_parser("check", help="drift from the plan and unknown skills"); pl(p)
     a = ap.parse_args(argv)
     if a.cmd == "init":
         try:
@@ -314,6 +384,20 @@ def main(argv):
     f, data = _load(a.plan)
     if a.cmd == "show":
         print(json.dumps(data, indent=2, ensure_ascii=False) if a.json else "\n".join(_line(w) for w in data["waves"]))
+        return 0
+    if a.cmd == "which":
+        ids = which(data, a.skill, a.app)
+        if ids:
+            print(",".join(ids))
+        return 0 if len(ids) == 1 else 1
+    if a.cmd == "check":
+        import kitconf
+        cfg = _root_cfg()
+        root = Path(cfg["_root"]) if cfg else Path(".")
+        pf = root / data["plan"]
+        known = set(kitconf.SKILLS) | {r.get("skill") for r in ((cfg or {}).get("brief") or {}).get("routes") or []}
+        for w in check_file(data, pf.read_text(encoding="utf-8") if pf.is_file() else None, known):
+            print("WARN: " + w)
         return 0
     try:
         if a.cmd == "mark":
