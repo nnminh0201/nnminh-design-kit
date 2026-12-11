@@ -95,6 +95,10 @@ Every command takes --dir <folder>: plan, runs and baseline there instead of <pa
       Exit code: 0 = fresh and Fail (0); 1 = stale or none; 2 = fresh with Fail. Never opens a browser.
   validation.py baseline --app <id> [--run <run folder>]
       Accept the screenshots of a run (default: the latest) as the new baseline. Only after a human looked.
+  validation.py snap --app <id> --name <change> --tag before|after [--screens S01,S02] [--viewports 1280,390] [--url <entry>] [--force]
+      Screenshots of the screens a change touches (validate.js --shots-only: no checks, no flows, the first DS mode) into
+      <paths.validation>/<app>/changes/<change>/<tag>/ (or <artifacts>/<app>/changes/<change>/<tag>/). The before shots of a name are
+      kept: a second snap --tag before stops unless --force. Never touches the baseline.
   validation.py report --app <id> [--run <run folder>] [--waivers <file>] [--compare <run|report.json|none>]
       Rebuild report.md from a run's results.json (for example after changing the threshold).
 
@@ -1130,6 +1134,61 @@ def cmd_baseline(cfg, a):
     print("Baseline: %d screenshot(s) from %s" % (n, run.name))
 
 
+# ---------- before/after shots of a change (prototype step 3b) ----------
+
+CHANGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def change_dirs(cfg, a, name):
+    """(md_dir, img_dir) of one change: <validation>/<app>/changes/<name>, and the same under <artifacts>/<app>/changes/<name> when
+    an artifacts folder is set (--artifacts, validate.artifactsDir); img_dir holds before/, after/ and diff/, md_dir before-after.md."""
+    if not CHANGE_NAME.match(name or ""):
+        die("--name: letters, digits, '.', '_' and '-' only, starting with a letter or digit (for example 2026-12-11-header-search)")
+    md_dir = vdir(cfg, a.app) / "changes" / name
+    art = artifacts_root(cfg, a)
+    return md_dir, (art / a.app / "changes" / name if art else md_dir)
+
+
+def cmd_snap(cfg, a):
+    """Screenshots of the screens a change touches, with validate.js --shots-only: no checks, no flows, first DS mode only."""
+    app = app_cfg(cfg, a.app)
+    md_dir, img_dir = change_dirs(cfg, a, a.name)
+    out = img_dir / a.tag
+    old = list(out.glob("*.png")) if out.is_dir() else []
+    if old and a.tag == "before" and not a.force:
+        die("before shots of %s already exist (%s): the app may be edited by now, so they are kept. Use a new --name, or --force to "
+            "take them again" % (a.name, shown(cfg, out)))
+    plan = vdir(cfg, a.app) / "plan.json"
+    url = entry_url(cfg, a, app, json.loads(plan.read_text(encoding="utf-8")) if plan.is_file() else None)
+    if not plan.is_file():
+        plan.parent.mkdir(parents=True, exist_ok=True)
+        plan.write_text(json.dumps({"screens": [{"id": "S01", "name": "Entry", "route": ""}], "flows": []}, indent=2) + "\n", encoding="utf-8")
+        print("NOTE: no plan.json yet: shots of the entry page only. Run init and keep the screens of this change.")
+    attr, modes, theming = mode_setup(cfg)
+    for f in old:
+        f.unlink()
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = md_dir / ".snap-tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    cmd = ["node", str(HERE / "validate.js"), "--url", url, "--plan", str(plan), "--out", str(tmp), "--shots", str(out),
+           "--viewports", a.viewports, "--modes", modes[0], "--mode-attr", attr, "--project", cfg["_root"],
+           "--theming", json.dumps(theming), "--shots-only"]
+    if a.screens:
+        cmd += ["--only", a.screens]
+    st = (cfg.get("validate") or {}).get("setTheme")
+    if st:
+        cmd += ["--set-theme", st]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    shutil.rmtree(tmp, ignore_errors=True)
+    if p.returncode != 0:
+        sys.stdout.write(p.stdout + p.stderr[-2000:])
+        die("browser run failed")
+    n = len(list(out.glob("*.png")))
+    print("%d shot(s) → %s" % (n, shown(cfg, out)))
+    if a.tag == "after":
+        print("Next: validation.py changes --app %s --name %s [--note S01=\"what changed\"]" % (a.app, a.name))
+
+
 # ---------- parity: the same plan on two builds ----------
 
 def _short(v, n=300):
@@ -1725,6 +1784,20 @@ def selftest():
         assert code == 1 and "partial run: rule checks skipped" in out, (code, out)
         (rd / "report.json").write_text(json.dumps({"fail": [], "review": [], "skipped": []}), encoding="utf-8")
         assert status()[0] == 1 and "no fingerprint" in status()[1]
+    # change_dirs: where the before/after shots and the Markdown go
+    ccfg = {"_root": str(d), "paths": {"validation": "docs/validation"}}
+    ns0 = argparse.Namespace(app="a", artifacts=None)
+    md_dir, img_dir = change_dirs(ccfg, ns0, "2026-01-01-hdr")
+    assert md_dir == d / "docs/validation/a/changes/2026-01-01-hdr" and img_dir == md_dir, (md_dir, img_dir)
+    md_dir, img_dir = change_dirs(ccfg, argparse.Namespace(app="a", artifacts=str(d / "art")), "2026-01-01-hdr")
+    assert md_dir == d / "docs/validation/a/changes/2026-01-01-hdr" and img_dir == (d / "art").resolve() / "a/changes/2026-01-01-hdr", img_dir
+    for bad in ("", "../x", "a/b", ".hidden"):
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                change_dirs(ccfg, ns0, bad)
+        except SystemExit:
+            continue
+        raise AssertionError("change_dirs accepted %r" % bad)
     print("validation.py selftest OK")
 
 
@@ -1770,13 +1843,21 @@ def main():
     p.add_argument("--app", required=True)
     p.add_argument("--waivers", help="waivers file used by the run (default <dir>/waivers.json)")
     p = sub.add_parser("baseline", help="accept a run's screenshots as baseline"); p.add_argument("--app", required=True); p.add_argument("--run")
+    p = sub.add_parser("snap", help="shots of the screens a change touches, before or after it (prototype step 3b)")
+    p.add_argument("--app", required=True)
+    p.add_argument("--name", required=True, help="name of the change, e.g. 2026-12-11-header-search (the folder under changes/)")
+    p.add_argument("--tag", required=True, choices=("before", "after"))
+    p.add_argument("--screens", help="comma list of plan screen ids (default: every screen of the plan)")
+    p.add_argument("--viewports", default="1280,390")
+    p.add_argument("--url", help="entry URL (default: plan url, else the app entry)")
+    p.add_argument("--force", action="store_true", help="take the before shots again (they are kept otherwise)")
     p = sub.add_parser("report", help="rebuild the report of a run")
     p.add_argument("--app", required=True); p.add_argument("--run"); p.add_argument("--threshold", type=float)
     p.add_argument("--min-pixels", type=int)
     for sp in sub.choices.values():
         sp.add_argument("--dir", help="folder for the plan, runs and baseline (default <paths.validation>/<app>; parity: the report "
                                       "folder, default <paths.validation>/<app>/parity)")
-    for k in ("run", "parity"):
+    for k in ("run", "parity", "snap"):
         sub.choices[k].add_argument("--artifacts", help="folder for screenshots and diffs outside the repository (default "
                                                         "kit.config.json > validate.artifactsDir, else inside the validation folder)")
     for k in ("run", "report"):
@@ -1796,7 +1877,7 @@ def main():
     else:
         cfg = load(app=a.app)  # the app's own DS profile (apps[].ds): theming attributes, touch targets
     {"init": cmd_init, "run": cmd_run, "baseline": cmd_baseline, "report": cmd_report, "parity": cmd_parity,
-     "status": cmd_status}[a.cmd](cfg, a)
+     "status": cmd_status, "snap": cmd_snap}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":

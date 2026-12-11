@@ -964,6 +964,19 @@ def main():
                   "validate.js --shots-only --only: one screen, a shot, no axe, no focus check, no flows", json.dumps(sres)[:1500])
             out = run(VJ + ["--only", "S99"], d, expect=1)
             check("ERROR" in out and "S99" in out, "validate.js --only: an id that is not in the plan stops with an ERROR line", out)
+            # validation.py snap: before/after shots of the screens a change touches (prototype step 3b)
+            chg = d / "chg"
+            write(chg / "plan.json", json.dumps({"screens": [{"id": "S01", "route": ""}, {"id": "S02", "route": "settings/index.html"}]}))
+            SN = [PY, S / "validate/scripts/validation.py", "snap", "--app", "acme-web", "--dir", chg, "--name", "2026-12-11-t", "--viewports", "390,1280"]
+            out = run(SN + ["--tag", "before"], d)
+            bshots = sorted((chg / "changes/2026-12-11-t/before").glob("*.png"))
+            check(len(bshots) == 4 and len(out.strip().splitlines()) <= 2, "validation.py snap --tag before: one shot per screen and width, two lines at most", out)
+            out = run(SN + ["--tag", "before"], d, expect=1)
+            check(out.startswith("ERROR:") and "already exist" in out, "validation.py snap: a second before snap stops, the first shots are kept", out)
+            out = run(SN + ["--tag", "before", "--force"], d)
+            check(len(list((chg / "changes/2026-12-11-t/before").glob("*.png"))) == 4, "validation.py snap --force: before shots taken again", out)
+            out = run(SN + ["--tag", "before", "--screens", "S99", "--force"], d, expect=1)
+            check("S99" in out and "ERROR" in out, "validation.py snap --screens: an id that is not in the plan stops with an ERROR line", out)
         finally:
             srv2.shutdown()
 
