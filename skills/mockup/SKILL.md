@@ -95,3 +95,6 @@ Frame `Specs` to the right of the Wireflow board, 200px apart: horizontal auto l
 - Never edit the DS library in Figma, and never create local variables or components to fill a gap. Report it.
 - Never edit the prototype from this skill. A wrong screen: fix it with `prototype`, then recapture.
 - Audit change (criteria, exemptions): edit `assets/spec-audit.js` or `scripts/spec_audit.py` in the kit; it applies to every later work item. Library and collection names always come from `ds.json`, never from the template.
+
+## Record the wave
+Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which mockup` prints one wave id: say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> mockup`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.

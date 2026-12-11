@@ -184,3 +184,6 @@ Run `validate` for the screens, states and flows of this wave (`V=<kit>/skills/v
 - Never invent classes, tokens, component names or version numbers.
 - Keep items `rules.md` or `ds.json > deviations` (`catalog.py deviations`) mark as intentional deviations, "needs design confirmation" or "proposal" as they are, and mention them in the report.
 - New DS version for an existing app → `sync`. New component in the DS → `document`.
+
+## Record the wave
+Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which prototype` prints one wave id: say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> prototype`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.

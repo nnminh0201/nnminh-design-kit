@@ -79,3 +79,6 @@ Script: `python3 <kit>/skills/sync/scripts/sync_ds.py` (`status`, `changes`, `ap
 - Never invent a version, class, token value or date.
 - Theme, mode and density only through `ds.json > theming` attributes.
 - Internal design-team notes (checklists, open discussion) stay out of the app and the DS docs; put them in the report.
+
+## Record the wave
+Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which sync` prints one wave id: say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> sync`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.

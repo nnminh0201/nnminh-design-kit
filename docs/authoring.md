@@ -6,7 +6,7 @@ Read this before you add or change a skill.
 
 | Skill | Job |
 |---|---|
-| `brief` | Entry point: find out what the designer wants and route to the right skill |
+| `brief` | Entry point: find out what the designer wants and route to the right skill; reads the project state (`kitconf.py next`) and the project's own skills (`brief.routes`, `brief.skip`) |
 | `kickoff` | Set up a project: `kit.config.json`, DS profile link, stack, first app skeleton |
 | `adopt` | No DS yet: build a base DS profile from a preset (shadcn by default, or atelier) |
 | `define` | Analyse PM/BA requirements, questions, delivery plan, traceability |
@@ -54,6 +54,10 @@ Refer to another skill by its bare name in backticks (`handoff`). Users call ski
 - Output: a script that an agent runs prints three lines or fewer by default (totals, where the problems are, the path of a file with the detail) and keeps the earlier full output behind `--verbose`. A failure always prints its cause.
 - One owner per check: a browser check lives in `validate`, a hard-coded value in `review/scripts/audit_app.py`. Another skill reads the owner's result (`validation.py status`, the report) and does not run the check again. A screenshot is taken once per handoff, by `pkg.py capture`.
 - Scripts never commit, push, publish or send anything.
+
+## Wave status
+
+`define` writes one status file per plan with `scripts/waves.py` (`<paths.plans>/<plan stem>.waves.json`); the script is its only writer. A skill that can be a task of a wave ends with the section "Record the wave" (copy it from `sync` and change the skill name): it records `done` for its own task, finds its wave with `waves.py which <skill>` when none was handed over, and writes nothing when there is no waves file. Only `define` records `init`, `unblock`, `skipped` and the demo, and the demo only after the user names the person who approved it. `kitconf.py next` reads the file and prints the next step; it never runs a skill.
 
 ## Placeholders
 

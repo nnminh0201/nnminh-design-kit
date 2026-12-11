@@ -157,3 +157,6 @@ python3 -I skills/annotate/scripts/spec_md.py html <folder> --img <shots dir>
 
 ## 11. Report (short)
 Path of `spec/` (and `design-spec.html` if made), text size, flows and nodes/edges (unverified edges; multi-page: pages and cross-page edges), units and screens, pairs per confidence, the "Not matched" lists, deviations from spec, Low pairs the BA must confirm, and a DS version mismatch if the DS moved since the older spec.
+
+## Record the wave
+Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which annotate` prints one wave id: say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> annotate`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.

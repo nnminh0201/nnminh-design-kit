@@ -120,6 +120,9 @@ Split into small waves. Each wave ships a working prototype (a vertical slice th
 
 - End each wave with a stakeholder review (demo) before the next one, unless the user says to run straight on.
 - Porting a page: the last wave's acceptance criterion is the parity check (`prototype` step 6): every row of the parity checklist is "same" on the old and the new page, or a difference the user accepted.
+- **Wave status.** After the user approves the plan run `python3 <kit>/scripts/waves.py init --plan <plan file> --app <app> --waves '<JSON>'` with the waves of this step: `{"id": "1", "name": "...", "tasks": ["prototype", "validate"], "blocked_by": ["Q3"]}`. Ids are the numbers of the `### Wave <id>:` headings; tasks are the skills of the table above or ids from `brief.routes`.
+  - Plan updated: run `init` again (it merges and keeps every `done`); a new plan file: add `--from <old waves file>`. A BLOCKING question answered: `waves.py unblock <wave> <question id>`. A task the user drops: `waves.py mark <wave> <skill> skipped`.
+  - Only a person approves a demo. After the user says the stakeholder approved, run `waves.py demo <wave> approved --by "<name>"` with the name the user gives; when the user says to run straight on, `waves.py demo <wave> not_needed --by "<name>"`. Never record a demo yourself.
 
 ## Step 7. Traceability matrix
 
@@ -158,6 +161,7 @@ The kit has no parity runner: the check is done with `validate` flows on both pa
 
 - Read the old plan and the new source. Diff table: units **added / changed / removed**, matched by code, old and new verbatim side by side.
 - Impact: waves affected, built screens to change, tests to rerun, answers that no longer hold.
+- Update the waves file (step 6, "Wave status").
 - Bump the plan version (v1 → v2) and add "Changes from the previous version" at the top. Never delete old units; mark them "removed" with reason and source.
 
 ## Final report (short)

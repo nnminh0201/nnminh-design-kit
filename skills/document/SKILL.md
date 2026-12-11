@@ -117,3 +117,6 @@ Zip as `<ds.name>-<version>.zip` only when asked; scripts never send it.
 - Never overwrite a protected deviation from `rules.md` silently; list it.
 - Never invent a token name; unmatched names go to "Needs design confirmation".
 - Facts in docs come from the source or are marked "Unconfirmed".
+
+## Record the wave
+Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which document` prints one wave id: say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> document`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.

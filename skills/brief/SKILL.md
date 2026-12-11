@@ -15,11 +15,14 @@ Model and effort: `kit.config.json > skills.brief` (`model`, `effort`) when set.
 1. **Check setup.** Look for `kit.config.json` (walk up from the current folder, or `python3 <kit>/scripts/kitconf.py check`; `<kit>` is the plugin root).
    - Not found → route to `kickoff`.
    - Found, but `ds` missing or `ds.json` not found → route to `adopt` (or `kickoff` if the user has a DS profile somewhere to link).
-2. **Read the request** and any files the user attached. Match it to the table below.
-3. **Ask only if needed:** at most 1–2 questions in one AskUserQuestion round, only when two skills fit equally or a required input is missing (target app, source document). Never ask what the config already says.
-4. **State a one-line plan**, for example: "`define` on the PRD for `acme-web`, then `prototype` for wave 1." Then invoke the first skill and pass it what you learned (app, files, goal). The skill has a model or effort hint (`python3 <kit>/scripts/kitconf.py skills`)? Name it in the plan, and start a sub-agent with that model and effort when you hand the work over.
+2. **Read the project state.** Run `python3 <kit>/scripts/kitconf.py next` (add `--app <id>` when the app is known). Its lines say where the project stands; they are a hint, and the user's request wins over them. A line that names a wave: pass that wave id to the skill you hand over.
+3. **Read the request** and any files the user attached. Match it to the table below.
+4. **Ask only if needed:** at most 1–2 questions in one AskUserQuestion round, only when two skills fit equally or a required input is missing (target app, source document). Never ask what the config already says.
+5. **State a one-line plan**, for example: "`define` on the PRD for `acme-web`, then `prototype` for wave 1." Then invoke the first skill and pass it what you learned (app, files, goal). The skill has a model or effort hint (`python3 <kit>/scripts/kitconf.py skills`)? Name it in the plan, and start a sub-agent with that model and effort when you hand the work over.
 
 ## Routing
+
+Also route to the project's own skills in `kit.config.json > brief.routes` (each has a `job` and typical `phrases`). Never offer a kit skill listed in `brief.skip`: when the request matches one, tell the user its reason and offer the nearest route, or ask.
 
 | Skill | Job | Typical phrases |
 |---|---|---|
