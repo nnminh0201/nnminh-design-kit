@@ -67,6 +67,14 @@ Table: `element | DS component (class / React / Vue name, variant) | match level
 
 Match levels (Available / Close / Tokens only / Missing) and the classification of what is not Available ((a) missing component, (b) missing variant or state, (c) layout or interaction pattern): [references/ds-fit.md](references/ds-fit.md). Tokens only and Missing go through the gate (step 4).
 
+## Step 3b. Before shots (only when the request changes a screen the app already has)
+
+Skip it for a new screen, a new app or a new page, and say so in the report. Reason: the reviewer needs to see what moved, and the "before" cannot be taken after the first edit. Unattended runs do it too.
+
+1. Name the change `<YYYY-MM-DD>-<slug>` (two to four lowercase words).
+2. List the screens and states the change touches (from the step 3 table) as screens of the app's validation plan. No plan yet: `python3 $V init --app <id>` (`--page <file>` for one page) and keep those screens. A dialog or empty state the change adds or alters is a state of its screen.
+3. Before the first edit: `python3 $V snap --app <id> --name <name> --tag before --screens <ids>` (`V=<kit>/skills/validate/scripts/validation.py`). It shoots 1280 and 390 px in the first DS mode and runs no checks. It keeps earlier before shots of the same name; use `--force` only while the app is still untouched.
+
 ## Step 4. Component gate (mandatory)
 
 For every Tokens only / Missing element, and every significant Close one: **stop before building that part** and ask with AskUserQuestion (at most 4 questions per round).
@@ -160,6 +168,7 @@ Run `validate` for the screens, states and flows of this wave (`V=<kit>/skills/v
 - No hard-coded values left: `python3 <kit>/skills/review/scripts/audit_app.py <app>` (hex, `rgb(`, px colour and spacing, per-stack patterns above) shows nothing new in the changed files. Read its summary; open the full report it names only when the summary shows a deviation.
 - Local blocks added or changed: `python3 <kit>/skills/contribute/scripts/registry.py check` passes, and every new or changed entry has its notes filled.
 - Capture the new screen next to the reference image and compare layout, order and behaviour (not style).
+- Step 3b ran: `python3 $V snap --app <id> --name <name> --tag after --screens <ids>`, then `python3 $V changes --app <id> --name <name> --note <id>="<one line: what changed>"` for each screen that changed. Read `before-after.md`: each changed row is something the request asked for, or a defect to fix. Never run `baseline` for this; accepting a baseline stays with `validate` and a human.
 - Open every main state in the flow: empty, error, loading, and edge data (long names, many items, none, a missing image). The request rarely names them; build them with DS components (empty and error patterns from the catalogue) and list the ones you could not build. Which states and which edge data: `references/states-and-edge-data.md` (S- and D-codes). A screen that adds animation: `<kit>/skills/review/references/motion.md`. A screen of a listed type (sign-in, form, table, settings, dialog…): its checklist from `<kit>/skills/review/references/screens/index.md`; build every Must item or list it as left out.
 
 ## Step 7. Save and report
@@ -174,12 +183,14 @@ Run `validate` for the screens, states and flows of this wave (`V=<kit>/skills/v
   - what the image did not show and how you handled it;
   - mock parts; open questions; deviations from the DS and intentional deviations kept from `rules.md`;
   - warnings (version label mismatch, unattended defaults);
+  - step 3b ran: the path of `before-after.md` and how many screens changed (the reviewer fills its "Intended?" column);
   - one or two closing lines: what was left out by the build ladder (step 3), what was not checked, and the risks the user should know.
 
 ## Rules
 
 - Never create a new component before step 4, even if it "is just a bit of CSS".
 - Never create a page file, folder or route before step 4b. Always announce and wait.
+- Never edit a screen that already exists before its before shots exist (step 3b).
 - Never copy the style of the app in a reference image; take layout and behaviour only.
 - Never invent classes, tokens, component names or version numbers.
 - Keep items `rules.md` or `ds.json > deviations` (`catalog.py deviations`) mark as intentional deviations, "needs design confirmation" or "proposal" as they are, and mention them in the report.

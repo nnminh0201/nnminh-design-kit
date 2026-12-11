@@ -184,6 +184,15 @@ def main():
     check(sf.read_bytes() == before and "ERROR" in out, "kickoff: claude_settings.py refuses max, file unchanged", out)
     ks = (S / "kickoff/SKILL.md").read_text(encoding="utf-8")
     check("claude_settings.py" in ks and "keeps Claude's default" in ks, "kickoff SKILL.md has the effort step")
+    ps = (S / "prototype/SKILL.md").read_text(encoding="utf-8")
+    vs = (S / "validate/SKILL.md").read_text(encoding="utf-8")
+    check("## Step 3b" in ps and "$V snap" in ps and "$V changes" in ps and "before-after.md" in ps,
+          "prototype SKILL.md: step 3b (before shots), the after shots and the changes file")
+    check("$V snap" in vs and "$V changes" in vs, "validate SKILL.md names snap and changes")
+    mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
+    vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
+    check(vers == ["0.19.0"] * 3 and "## 0.19.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.19.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     shutil.rmtree(d / ".claude")
 
     # wave status file and the next step (waves.py, kitconf.py next, brief.skip)

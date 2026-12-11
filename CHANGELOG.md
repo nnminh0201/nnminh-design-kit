@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.19.0 · 2026-12-11
+When an agent changed a screen that already existed, the reviewer got a text report and had to open the app and guess what moved. `prototype` now takes "before" shots before it edits an existing screen, "after" shots when it is done, and writes one Markdown file that shows both side by side.
+
+Added
+- `validation.py snap --app <id> --name <change> --tag before|after [--screens S01,S02] [--viewports 1280,390]` shoots the screens a change touches into `<paths.validation>/<app>/changes/<change>/<tag>/` (or under `validate.artifactsDir`). It runs `validate.js --shots-only`: no accessibility, focus or touch checks and no flows, first DS mode only, so it takes seconds. The before shots of a name are kept: a second `--tag before` stops unless `--force`, and a failed run never costs shots already taken.
+- `validation.py changes --app <id> --name <change> [--note S01="what changed"]` pairs the shots, compares pixels with the rule of `run`, writes `diff/` and `before-after.md` from the template `skills/prototype/assets/before-after.md`: both images and the changed share per row, a note per screen, an empty "Intended?" column for the reviewer, and the unchanged shots as one line without images. Shots present on one side only are listed as new or removed; without Pillow the file is still written, with "n/a".
+- `validate.js --shots-only [--only S01,S02]`; an id that is not in the plan stops the run with an `ERROR:` line.
+- `prototype` step 3b (before shots, only for a screen the app already has), a line in step 6 and one in the report. `locales/en/prototype.json` and `locales/vi/prototype.json`.
+
+Not done on purpose
+- No HTML page with an overlay: the Markdown pastes into a PR and needs no viewer.
+- `sync`, `explore` and `verify` do not take shots: a DS update touches every screen and needs its own design.
+- No `kit.config.json` key and no new rule; the skill step is enough for now.
+- The `validate` baseline is never read or written by these commands.
+
+Upgrade
+- A kit update brings it. A project changes nothing.
+
+Tests: `validation.py --selftest` (`change_dirs`, `pair_shots`, `render_template`, `cmd_changes`, locale key parity) and `tests/e2e.py` (`validate.js --shots-only`, `snap`, `changes`, the skill text and the version).
+
 ## 0.18.0 · 2026-12-11
 Every skill ran at the effort level of the session, so a mechanical step such as drafting an email or syncing a DS cost as much as a design decision. The skills that only follow a script now ask for a lower level, and a new project can set its own default.
 
