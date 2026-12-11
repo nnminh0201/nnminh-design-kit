@@ -1,0 +1,18 @@
+{
+  "prototype.title": "Before and after · {name}",
+  "prototype.meta": "{date} · {ds} · widths {widths} px",
+  "prototype.changedTitle": "Changed screens",
+  "prototype.unchangedTitle": "Unchanged",
+  "prototype.screen": "Screen · state · width",
+  "prototype.before": "Before",
+  "prototype.after": "After",
+  "prototype.changed": "Changed",
+  "prototype.what": "What changed",
+  "prototype.intended": "Intended?",
+  "prototype.new": "New",
+  "prototype.removed": "Removed",
+  "prototype.nothing": "No screen changed.",
+  "prototype.none": "none",
+  "prototype.noPillow": "n/a (Pillow not installed)",
+  "prototype.sizeChange": "Size changed: {why}"
+}

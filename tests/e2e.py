@@ -977,6 +977,24 @@ def main():
             check(len(list((chg / "changes/2026-12-11-t/before").glob("*.png"))) == 4, "validation.py snap --force: before shots taken again", out)
             out = run(SN + ["--tag", "before", "--screens", "S99", "--force"], d, expect=1)
             check("S99" in out and "ERROR" in out, "validation.py snap --screens: an id that is not in the plan stops with an ERROR line", out)
+            check(len(list((chg / "changes/2026-12-11-t/before").glob("*.png"))) == 4,
+                  "validation.py snap --force: a failed run keeps the before shots it had", out)
+            # changes: edit the page, take the after shots, write before-after.md
+            home = d / "apps/acme-web/index.html"
+            home_txt = home.read_text()
+            home.write_text(home_txt.replace("<body>", "<body><p style=\"background:#f08;color:#fff;padding:40px\">New banner</p>", 1))
+            try:
+                run(SN + ["--tag", "after"], d)
+                out = run([PY, S / "validate/scripts/validation.py", "changes", "--app", "acme-web", "--dir", chg, "--name", "2026-12-11-t",
+                           "--note", "S01=Banner added"], d)
+            finally:
+                home.write_text(home_txt)
+            cmd_md = chg / "changes/2026-12-11-t/before-after.md"
+            md = cmd_md.read_text()
+            link = re.search(r"!\[\]\(([^)]+)\)", md)
+            check(cmd_md.is_file() and "Banner added" in md and link and (cmd_md.parent / link.group(1)).is_file()
+                  and len(out.strip().splitlines()) <= 2 and "Report:" in out,
+                  "validation.py changes: before-after.md with the note, resolving image links, two lines of output", md[:1500] + out)
         finally:
             srv2.shutdown()
 

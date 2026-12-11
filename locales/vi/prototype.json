@@ -1,0 +1,18 @@
+{
+  "prototype.title": "Trước và sau · {name}",
+  "prototype.meta": "{date} · {ds} · độ rộng {widths} px",
+  "prototype.changedTitle": "Màn hình đã đổi",
+  "prototype.unchangedTitle": "Không đổi",
+  "prototype.screen": "Màn hình · trạng thái · độ rộng",
+  "prototype.before": "Trước",
+  "prototype.after": "Sau",
+  "prototype.changed": "Mức đổi",
+  "prototype.what": "Đổi gì",
+  "prototype.intended": "Đúng ý?",
+  "prototype.new": "Mới",
+  "prototype.removed": "Đã bỏ",
+  "prototype.nothing": "Không có màn hình nào đổi.",
+  "prototype.none": "không có",
+  "prototype.noPillow": "n/a (chưa cài Pillow)",
+  "prototype.sizeChange": "Kích thước đổi: {why}"
+}
