@@ -1,6 +1,7 @@
 ---
 name: kickoff
 description: "Set up a project for the kit: ask for language, stack, DS and the first app, write `kit.config.json`, link and validate the DS profile, create the first app from the stack template, write the project CLAUDE.md, the empty local-component registry and CHANGELOG.md, then run a smoke test. Use when there is no `kit.config.json`, or the user says 'set up the kit', 'start a new project', 'new prototype repo', 'change the stack', 'add another app'. Do not use to build a DS from a preset (`adopt`) or to build screens (`prototype`). Also use for the same request in any language."
+effort: low
 ---
 
 # Kickoff: set up a project

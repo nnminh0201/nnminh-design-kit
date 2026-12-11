@@ -1,6 +1,7 @@
 ---
 name: wireflow
 description: "Put a prototype flow board on Figma: one screenshot per screen (the screenshot only, no marks on it), joined by arrows along the business flows, with page-change edges, dashed 'to confirm' edges, out-of-scope boxes and demo-site buttons. Cheap on tokens: never reads the HTML, reuses captured images and screens.json, sends one use_figma call built from a fixed template, uploads images directly. Updates an existing board in place so links already sent keep working. Use when the user says 'put the flow on Figma', 'export the wireflow to Figma', 'HTML to Figma', 'make a flow board in Figma'. To rebuild screens as editable layers with DS components use `mockup`; to package a zip use `handoff`. Also use for the same request in any language."
+effort: medium
 ---
 
 # Wireflow board on Figma
