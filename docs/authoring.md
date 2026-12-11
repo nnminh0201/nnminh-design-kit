@@ -57,7 +57,7 @@ Refer to another skill by its bare name in backticks (`handoff`). Users call ski
 
 ## Wave status
 
-`define` writes one status file per plan with `scripts/waves.py` (`<paths.plans>/<plan stem>.waves.json`); the script is its only writer. A skill that can be a task of a wave ends with the section "Record the wave" (copy it from `sync` and change the skill name): it records `done` for its own task, finds its wave with `waves.py which <skill>` when none was handed over, and writes nothing when there is no waves file. Only `define` records `init`, `unblock`, `skipped` and the demo, and the demo only after the user names the person who approved it. `kitconf.py next` reads the file and prints the next step; it never runs a skill.
+`define` writes one status file per plan with `scripts/waves.py` (`<paths.plans>/<plan stem>.waves.json`); the script is its only writer. A skill that can be a task of a wave ends with the section "Record the wave" (copy it from `sync` and change the skill name): it records `done` for its own task, finds its wave with `waves.py which <skill>` when none was handed over, and writes nothing when there is no waves file. With several plans open it names one with `--plan <file>` (the `plan` of the `next --json` entry) or `--app <id>`. Only `define` records `init`, `unblock`, `skipped` and the demo, and the demo only after the user names the person who approved it. `kitconf.py next` reads the file and prints the next step; it never runs a skill.
 
 ## Placeholders
 

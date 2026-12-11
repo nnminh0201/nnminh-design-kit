@@ -85,4 +85,4 @@ Report: exploration path, the question, directions with one line each, the decis
 - Never copy visual style from reference images; directions differ in structure and behaviour, not style.
 
 ## Record the wave
-Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which explore` prints one wave id: say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> explore`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.
+Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which explore` prints one wave id (several plans in flight: add `--plan <file>` when `next` or `define` named one, else `--app <id>`): say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> explore`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.

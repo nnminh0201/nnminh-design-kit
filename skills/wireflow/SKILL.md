@@ -124,4 +124,4 @@ Figma link with the board `node-id`; number of flows, screens, edges (page chang
 - The Figma file belongs to the user: never delete pages or nodes outside the board this skill made (the board is found by its title).
 
 ## Record the wave
-Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which wireflow` prints one wave id: say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> wireflow`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.
+Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which wireflow` prints one wave id (several plans in flight: add `--plan <file>` when `next` or `define` named one, else `--app <id>`): say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> wireflow`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.

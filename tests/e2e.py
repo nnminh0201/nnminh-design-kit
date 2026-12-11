@@ -197,6 +197,12 @@ def main():
     check(all("waves.py done" in (S / sk / "SKILL.md").read_text(encoding="utf-8") for sk in (
         "sync", "document", "explore", "prototype", "validate", "annotate", "wireflow", "mockup", "handoff", "share")),
           "wave-aware skills record their task")
+    check("Keep the wave headings as `### Wave <id>:`" in (S / "define/assets/plan-template.md").read_text(encoding="utf-8") and
+          "### Wave <id>:" in (S / "define/SKILL.md").read_text(encoding="utf-8") and "literal" in (S / "define/SKILL.md").read_text(encoding="utf-8"),
+          "define keeps the wave heading prefix in every language")
+    check(all("--plan <file>" in (S / sk / "SKILL.md").read_text(encoding="utf-8") for sk in (
+        "sync", "document", "explore", "prototype", "validate", "annotate", "wireflow", "mockup", "handoff", "share")),
+          "wave-aware skills tell how to name the plan or the app")
     check("waves.py init" in (S / "define/SKILL.md").read_text(encoding="utf-8") and
           "kitconf.py next" in (S / "brief/SKILL.md").read_text(encoding="utf-8"), "define writes the waves file, brief reads next")
 

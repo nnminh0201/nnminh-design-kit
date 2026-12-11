@@ -1,6 +1,6 @@
 # Prototype delivery plan: <short name>
 
-<!-- Write this plan in the project language (kit.config.json > language). Translate headings and labels. -->
+<!-- Write this plan in the project language (kit.config.json > language). Translate headings and labels. Keep the wave headings as `### Wave <id>:` in every language (waves.py reads them); write the wave name after the colon in the project language. -->
 
 | | |
 |---|---|

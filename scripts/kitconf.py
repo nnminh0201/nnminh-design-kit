@@ -735,15 +735,21 @@ def _check_profile(ds, ds_dir, rel):
     return errs
 
 
+def _brief(cfg):
+    b = (cfg or {}).get("brief")
+    return b if isinstance(b, dict) else {}
+
+
 def brief_routes(cfg):
-    """kit.config.json > brief.routes: the project's own skills [{skill, job, phrases}] (empty list when unset or malformed)."""
-    r = ((cfg or {}).get("brief") or {}).get("routes")
-    return r if isinstance(r, list) else []
+    """kit.config.json > brief.routes: the project's own skills [{skill, job, phrases}]. Only well-formed entries (an object
+    with a string skill); empty when unset or malformed (kitconf.py check reports the error)."""
+    r = _brief(cfg).get("routes")
+    return [x for x in r if isinstance(x, dict) and isinstance(x.get("skill"), str) and x["skill"]] if isinstance(r, list) else []
 
 
 def brief_skip(cfg):
     """kit.config.json > brief.skip: {kit skill: reason} the project does not use (empty dict when unset or malformed)."""
-    s = ((cfg or {}).get("brief") or {}).get("skip")
+    s = _brief(cfg).get("skip")
     return s if isinstance(s, dict) else {}
 
 
@@ -843,7 +849,9 @@ def check(cfg):
             errs.append("skills.%s takes only model and effort" % k)
         elif v.get("effort") and v["effort"] not in EFFORTS:
             errs.append("skills.%s.effort must be one of %s" % (k, ", ".join(EFFORTS)))
-    br = cfg.get("brief") or {}
+    if cfg.get("brief") is not None and not isinstance(cfg["brief"], dict):
+        errs.append("brief must be an object {routes, skip}")
+    br = _brief(cfg)
     routes = br.get("routes", [])
     if not isinstance(routes, list):
         errs.append("brief.routes must be a list of {skill, job, phrases}")
@@ -976,6 +984,13 @@ def selftest():
         e = check(c)
         assert len(e) == 1 and want in e[0], (bad, e)
         assert isinstance(brief_routes(c), list) and isinstance(brief_skip(c), dict), "helpers never return a wrong shape"
+    for bad in ("x", [1], 5):
+        c["brief"] = bad
+        e = check(c)
+        assert len(e) == 1 and "brief must be an object" in e[0], (bad, e)
+        assert brief_routes(c) == [] and brief_skip(c) == {}, "helpers on a non-object brief"
+    c["brief"] = {"routes": ["x", {"skill": ["a"], "job": "j"}, {"skill": "acme-lib", "job": "j"}]}
+    assert [r["skill"] for r in brief_routes(c)] == ["acme-lib"], "brief_routes keeps only well-formed entries"
     c["brief"] = {"routes": [], "skip": {}}
     # apps[].ds: a second profile with its own version; type page + usedBy
     (d / "ds" / "acme-mobile").mkdir(parents=True)

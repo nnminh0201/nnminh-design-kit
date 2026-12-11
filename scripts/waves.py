@@ -56,14 +56,24 @@ def load_file(path):
         raise _bad(path, "not valid JSON (%s)" % e)
     if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("waves"), list):
         raise _bad(path, 'expected {"version": 1, "waves": [...]}')
+    if not isinstance(data.get("plan"), str) or not data["plan"]:
+        raise _bad(path, "plan must be the path of the plan file (a string)")
+    if data.get("app") is not None and not isinstance(data["app"], str):
+        raise _bad(path, "app must be a string")
     for w in data["waves"]:
         if not isinstance(w, dict) or not isinstance(w.get("id"), str) or not isinstance(w.get("tasks"), list):
             raise _bad(path, "every wave needs a string id and a tasks list")
-        if (w.get("demo") or {}).get("status") not in DEMO_STATUSES:
-            raise _bad(path, "wave %s: demo status must be one of %s" % (w["id"], ", ".join(DEMO_STATUSES)))
+        w.setdefault("name", "")
+        w.setdefault("blocked_by", [])
+        if not isinstance(w["name"], str):
+            raise _bad(path, "wave %s: name must be a string" % w["id"])
+        if not isinstance(w["blocked_by"], list) or not all(isinstance(q, str) for q in w["blocked_by"]):
+            raise _bad(path, "wave %s: blocked_by must be a list of question ids" % w["id"])
+        if not isinstance(w.get("demo"), dict) or w["demo"].get("status") not in DEMO_STATUSES:
+            raise _bad(path, "wave %s: demo must be an object with a status of %s" % (w["id"], ", ".join(DEMO_STATUSES)))
         for t in w["tasks"]:
-            if not isinstance(t, dict) or not t.get("skill") or t.get("status") not in TASK_STATUSES:
-                raise _bad(path, "wave %s: every task needs a skill and a status of %s" % (w["id"], ", ".join(TASK_STATUSES)))
+            if not isinstance(t, dict) or not isinstance(t.get("skill"), str) or not t["skill"] or t.get("status") not in TASK_STATUSES:
+                raise _bad(path, "wave %s: every task needs a skill (a string) and a status of %s" % (w["id"], ", ".join(TASK_STATUSES)))
     return data
 
 
@@ -72,9 +82,19 @@ def save_file(path, data):
 
 
 def _new_wave(w):
-    wid = str(w["id"])
-    return {"id": wid, "name": w.get("name", ""), "blocked_by": list(w.get("blocked_by") or []),
-            "tasks": [{"skill": s, "status": "todo"} for s in w.get("tasks") or []],
+    wid = w.get("id") if isinstance(w, dict) else None
+    if not isinstance(wid, (str, int)) or isinstance(wid, bool) or str(wid) == "":
+        raise ValueError("every wave needs an id")
+    wid = str(wid)
+    tasks, blocked = w.get("tasks") or [], w.get("blocked_by") or []
+    if not isinstance(tasks, list) or not all(isinstance(x, str) and x for x in tasks):
+        raise ValueError("wave %s: tasks must be a list of skill names (strings)" % wid)
+    if len(set(tasks)) != len(tasks):
+        raise ValueError("wave %s lists the same skill twice" % wid)
+    if not isinstance(blocked, list) or not all(isinstance(x, str) and x for x in blocked):
+        raise ValueError("wave %s: blocked_by must be a list of question ids (strings)" % wid)
+    return {"id": wid, "name": str(w.get("name", "")), "blocked_by": list(blocked),
+            "tasks": [{"skill": x, "status": "todo"} for x in tasks],
             "demo": {"status": "not_needed" if wid == "0" else "pending"}}
 
 
@@ -91,7 +111,8 @@ def init_waves(plan, app, waves, existing=None, older=None):
             w["tasks"] = [dict(by_skill.get(t["skill"], t)) for t in w["tasks"]]
             keep = [dict(t) for t in old["tasks"] if t["status"] == "done" and t["skill"] not in [x["skill"] for x in w["tasks"]]]
             w["tasks"] += keep
-            w["demo"], w["blocked_by"] = dict(old["demo"]), list(old.get("blocked_by") or [])
+            kept = list(old.get("blocked_by") or [])
+            w["demo"], w["blocked_by"] = dict(old["demo"]), kept + [q for q in w["blocked_by"] if q not in kept]
         out.append(w)
         seen.add(w["id"])
     for wid, old in prev.items():
@@ -100,14 +121,17 @@ def init_waves(plan, app, waves, existing=None, older=None):
     return {"version": 1, "plan": plan, "app": app, "waves": out}
 
 
-def is_closed(wave):
-    return wave["demo"]["status"] in ("approved", "not_needed") and all(t["status"] in ("done", "skipped") for t in wave["tasks"])
+def is_closed(wave, skip=frozenset()):
+    """The demo is approved or not needed and every task is done or skipped. A todo task of a skill in `skip`
+    (brief.skip) counts as passed; a blocked task never does."""
+    return wave["demo"]["status"] in ("approved", "not_needed") and all(
+        t["status"] in ("done", "skipped") or (t["status"] == "todo" and t["skill"] in skip) for t in wave["tasks"])
 
 
-def open_wave(data):
+def open_wave(data, skip=frozenset()):
     """The first wave that is not dropped and not closed, or None."""
     for w in data["waves"]:
-        if not w.get("dropped") and not is_closed(w):
+        if not w.get("dropped") and not is_closed(w, skip):
             return w
     return None
 
@@ -284,6 +308,74 @@ def selftest():
     assert any("nope" in w for w in check_file(d, text, {"prototype"})), "unknown skill"
     gone = check_file(d, None, {"prototype"})
     assert any("missing" in w for w in gone) and not any("wave 4" in w for w in gone), "plan file missing"
+    # review fixes: skipped tasks, blocked tasks, strict input, merge, duplicates, --app
+    import os
+    fails = []
+
+    def case(name, fn):
+        try:
+            fn()
+        except BaseException as e:   # a crash is a failed case, not the end of the selftest
+            fails.append("%s (%s: %s)" % (name, type(e).__name__, e))
+
+    def c_skip():
+        d = init_waves(plan, "acme-web", [{"id": "0", "name": "P", "tasks": ["sync"]}, {"id": "1", "name": "A", "tasks": ["prototype"]}])
+        assert is_closed(d["waves"][0], {"sync"}) and not is_closed(d["waves"][0]), "skip closes a wave"
+        assert open_wave(d, {"sync"})["id"] == "1", "open_wave honours skip"
+        d["waves"][1]["demo"] = {"status": "approved", "by": "Lan Pham", "date": "2026-12-11"}
+        d["waves"][1]["tasks"][0]["status"] = "blocked"
+        assert not is_closed(d["waves"][1], {"prototype"}), "a blocked task keeps the wave open"
+
+    def c_load():
+        base = lambda **k: dict({"version": 1, "plan": plan, "app": "acme-web", "waves": [{"id": "1", "name": "A", "blocked_by": [],
+                                  "tasks": [{"skill": "prototype", "status": "todo"}], "demo": {"status": "pending"}}]}, **k)
+        for what, data in (("no plan", {k: v for k, v in base().items() if k != "plan"}), ("plan 5", base(plan=5)),
+                           ("demo x", base(waves=[dict(base()["waves"][0], demo="x")])),
+                           ("blocked_by str", base(waves=[dict(base()["waves"][0], blocked_by="Q3")])),
+                           ("skill dict", base(waves=[dict(base()["waves"][0], tasks=[{"skill": {"a": 1}, "status": "todo"}])]))):
+            f = tmp / "bad.waves.json"
+            f.write_text(json.dumps(data), encoding="utf-8")
+            assert raises(load_file, f), what
+        f.write_text(json.dumps({k: v for k, v in dict(base(), waves=[{k: v for k, v in base()["waves"][0].items() if k != "name"}]).items()}), encoding="utf-8")
+        assert load_file(f)["waves"][0]["id"] == "1", "a missing name is allowed"
+
+    def c_init_input():
+        for what, spec_ in (("tasks str", {"id": "1", "tasks": "prototype"}), ("blocked str", {"id": "1", "tasks": [], "blocked_by": "Q3"}),
+                            ("task dict", {"id": "1", "tasks": [{"skill": "prototype"}]}),
+                            ("duplicate", {"id": "1", "tasks": ["prototype", "prototype"]}), ("no id", {"tasks": []})):
+            assert raises(init_waves, plan, "acme-web", [spec_]), what
+
+    def c_blocked_merge():
+        d = init_waves(plan, "acme-web", [{"id": "1", "name": "A", "tasks": ["prototype"], "blocked_by": ["Q3"]}])
+        m = init_waves(plan, "acme-web", [{"id": "1", "name": "A", "tasks": ["prototype"], "blocked_by": ["Q7"]}], existing=d)
+        assert m["waves"][0]["blocked_by"] == ["Q3", "Q7"], m["waves"][0]["blocked_by"]
+        unblock(d, "1", "Q3")
+        m = init_waves(plan, "acme-web", [{"id": "1", "name": "A", "tasks": ["prototype"], "blocked_by": ["Q7"]}], existing=d)
+        assert m["waves"][0]["blocked_by"] == ["Q7"], "a new blocker survives a merge"
+
+    def c_find_app():
+        proj = Path(tempfile.mkdtemp(prefix="waves-find-"))
+        (proj / "docs/plans").mkdir(parents=True)
+        (proj / "kit.config.json").write_text("{}", encoding="utf-8")
+        for app in ("acme-web", "acme-mob"):
+            save_file(proj / ("docs/plans/%s-x-2026-12-11.waves.json" % app),
+                      init_waves("docs/plans/%s-x-2026-12-11.md" % app, app, [{"id": "1", "name": "A", "tasks": ["prototype"]}]))
+        here = os.getcwd()
+        os.chdir(proj)
+        try:
+            assert find_waves(None, "acme-mob").name.startswith("acme-mob"), "find_waves picks the file of the app"
+            try:
+                find_waves(None, None)
+                raise AssertionError("two open files and no app must stop")
+            except SystemExit:
+                pass
+        finally:
+            os.chdir(here)
+
+    for n, f in (("skip", c_skip), ("strict load_file", c_load), ("init input", c_init_input), ("blocked merge", c_blocked_merge),
+                 ("find_waves --app", c_find_app)):
+        case(n, f)
+    assert not fails, "review cases failed: " + "; ".join(fails)
     print("waves.py selftest OK")
 
 
@@ -308,8 +400,9 @@ def rel_plan(plan):
     return p.as_posix()
 
 
-def find_waves(plan_arg):
-    """Path of the waves file: --plan (a plan .md or a .waves.json), else the only file in paths.plans with an open wave."""
+def find_waves(plan_arg, app=None):
+    """Path of the waves file: --plan (a plan .md or a .waves.json), else the only file in paths.plans with an open wave
+    (of `app` when given: the file's app or the app of one of its waves)."""
     if plan_arg:
         p = Path(plan_arg)
         return p if p.name.endswith(".waves.json") else waves_path(p)
@@ -319,17 +412,18 @@ def find_waves(plan_arg):
     found = []
     for f in sorted((Path(cfg["_root"]) / cfg["paths"]["plans"]).glob("*.waves.json")):
         try:
-            if open_wave(load_file(f)):
-                found.append(f)
+            data = load_file(f)
         except ValueError:
             continue
+        if open_wave(data) and (not app or data.get("app") == app or any(w.get("app") == app for w in data["waves"])):
+            found.append(f)
     if len(found) != 1:
-        die("pass --plan (found %d waves files with an open wave)" % len(found))
+        die("pass --plan or --app (found %d waves files with an open wave%s)" % (len(found), " for " + app if app else ""))
     return found[0]
 
 
-def _load(plan_arg):
-    f = find_waves(plan_arg)
+def _load(plan_arg, app=None):
+    f = find_waves(plan_arg, app)
     try:
         return f, load_file(f)
     except ValueError as e:
@@ -351,7 +445,9 @@ def main(argv):
     ap = argparse.ArgumentParser(description="Wave status file of a plan (see the module docstring).",
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    pl = lambda p: p.add_argument("--plan", help="the plan .md or its .waves.json (default: the only open one in paths.plans)")
+    def pl(p):
+        p.add_argument("--plan", help="the plan .md or its .waves.json (default: the only open one in paths.plans)")
+        p.add_argument("--app", help="pick the open waves file of this app when several plans are open")
     p = sub.add_parser("init", help="create or merge the waves file of a plan")
     p.add_argument("--plan", required=True); p.add_argument("--app", required=True)
     p.add_argument("--waves", required=True, help="JSON list of {id, name, tasks, blocked_by}")
@@ -365,7 +461,7 @@ def main(argv):
     p.add_argument("wave"); p.add_argument("status", choices=("approved", "not_needed")); p.add_argument("--by", required=True)
     p = sub.add_parser("show", help="print the waves"); pl(p); p.add_argument("--json", action="store_true")
     p = sub.add_parser("which", help="the wave a skill's task belongs to"); pl(p)
-    p.add_argument("skill"); p.add_argument("--app")
+    p.add_argument("skill")
     p = sub.add_parser("check", help="drift from the plan and unknown skills"); pl(p)
     a = ap.parse_args(argv)
     if a.cmd == "init":
@@ -377,11 +473,11 @@ def main(argv):
             existing = load_file(f) if f.is_file() else None
             older = load_file(a.older) if a.older else None
             save_file(f, init_waves(rel_plan(a.plan), a.app, specs, existing, older))
-        except ValueError as e:
+        except (ValueError, OSError) as e:
             die(str(e))
         print("%s: %d wave(s)" % (f, len(specs)))
         return 0
-    f, data = _load(a.plan)
+    f, data = _load(a.plan, a.app)
     if a.cmd == "show":
         print(json.dumps(data, indent=2, ensure_ascii=False) if a.json else "\n".join(_line(w) for w in data["waves"]))
         return 0
@@ -395,7 +491,7 @@ def main(argv):
         cfg = _root_cfg()
         root = Path(cfg["_root"]) if cfg else Path(".")
         pf = root / data["plan"]
-        known = set(kitconf.SKILLS) | {r.get("skill") for r in ((cfg or {}).get("brief") or {}).get("routes") or []}
+        known = set(kitconf.SKILLS) | {r["skill"] for r in kitconf.brief_routes(cfg)}
         for w in check_file(data, pf.read_text(encoding="utf-8") if pf.is_file() else None, known):
             print("WARN: " + w)
         return 0

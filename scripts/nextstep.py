@@ -6,10 +6,12 @@
 Prints at most three lines, "<skill>: <why>". It only suggests: it never runs a skill, writes a file, opens a browser or
 uses the network. Entries that are not skills use these names: `config` (fix kit.config.json), `demo` (ask the stakeholder),
 `waves` (a plan has no waves file). A kit skill in brief.skip is never printed; the skipped task is noted on the next line.
-Order: config errors, no DS (adopt), app behind the DS (sync), open wave (blocked, stale validate, next task, demo),
-plan without a waves file, proposed decisions, nothing known (brief).
+Order: config errors, no DS (adopt), app behind the DS (sync), open wave (blocked by a question, stale validate, next task,
+a blocked task, demo), proposed decisions, nothing known (brief). A plan with waves and no waves file is a WARN line.
+--json entries also carry `plan` (the plan file of the wave), so a skill can pass `--plan` to waves.py.
 """
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -80,10 +82,10 @@ def next_steps(cfg, app_id=None, probes=None):
     skip = kitconf.brief_skip(cfg)
     out, warns = [], []
 
-    def add(skill, why, wave=None, app=None):
+    def add(skill, why, wave=None, app=None, plan=None):
         if skill in skip:
             return False
-        out.append({"skill": skill, "why": why, "wave": wave, "app": app})
+        out.append({"skill": skill, "why": why, "wave": wave, "app": app, "plan": plan})
         return True
 
     errs = [e for e in kitconf.check(cfg) if not e.startswith(("ds is missing", "ds.json not found"))]
@@ -104,7 +106,7 @@ def next_steps(cfg, app_id=None, probes=None):
             warns.append(str(e))
             continue
         has_waves = True
-        w = waves.open_wave(data)
+        w = waves.open_wave(data, set(skip))
         if not w:
             continue
         plan = Path(cfg["_root"]) / data["plan"]
@@ -119,10 +121,11 @@ def next_steps(cfg, app_id=None, probes=None):
             add("waves", "pass --app <id>: several apps and the waves file names none")
             break
         if w.get("blocked_by"):
-            add("define", "wave %s is blocked by %s: get the answer from PM/BA, then waves.py unblock" % (w["id"], ", ".join(w["blocked_by"])), w["id"], wapp)
+            add("define", "wave %s is blocked by %s: get the answer from PM/BA, then waves.py unblock" % (w["id"], ", ".join(w["blocked_by"])),
+                w["id"], wapp, data["plan"])
             break
         if any(t["skill"] == "validate" and t["status"] == "done" for t in w["tasks"]) and pr["validation"](cfg, wapp) in ("stale", "none"):
-            add("validate", "the validation report is stale or missing: run it again (wave %s)" % w["id"], w["id"], wapp)
+            add("validate", "the validation report is stale or missing: run it again (wave %s)" % w["id"], w["id"], wapp, data["plan"])
         notes, emitted = [], False
         for t in w["tasks"]:
             if t["status"] != "todo":
@@ -130,17 +133,24 @@ def next_steps(cfg, app_id=None, probes=None):
             if t["skill"] in skip:
                 notes.append("%s: %s" % (t["skill"], skip[t["skill"]]))
                 continue
-            emitted = add(t["skill"], "next task of wave %s (%s)" % (w["id"], wapp) + ("; skipped: " + "; ".join(notes) if notes else ""), w["id"], wapp)
+            emitted = add(t["skill"], "next task of wave %s (%s)" % (w["id"], wapp) + ("; skipped: " + "; ".join(notes) if notes else ""),
+                          w["id"], wapp, data["plan"])
             break
-        if not emitted and w["demo"]["status"] == "pending" and all(t["status"] != "todo" or t["skill"] in skip for t in w["tasks"]):
+        blocked = [t for t in w["tasks"] if t["status"] == "blocked"]
+        if blocked:   # never ask for the demo while a task is blocked
+            t = blocked[0]
+            add("waves", "wave %s: task %s is blocked%s; when it can go on: waves.py mark %s %s todo (or skipped)"
+                % (w["id"], t["skill"], " (%s)" % t["note"] if t.get("note") else "", w["id"], t["skill"]), w["id"], wapp, data["plan"])
+        elif not emitted and w["demo"]["status"] == "pending":
             add("demo", "wave %s: ask the stakeholder for the demo, then waves.py demo %s approved --by \"<name>\"" % (w["id"], w["id"])
-                + ("; skipped: " + "; ".join(notes) if notes else ""), w["id"], wapp)
+                + ("; skipped: " + "; ".join(notes) if notes else ""), w["id"], wapp, data["plan"])
         break
-    if not has_waves:
-        for md in sorted((Path(cfg["_root"]) / cfg["paths"]["plans"]).glob("*.md")):
-            if "### Wave " in md.read_text(encoding="utf-8", errors="replace") and not waves.waves_path(md).is_file():
-                add("waves", "plan %s has no waves file: run waves.py init (define creates it)" % md.name)
-                break
+    if not has_waves:   # a warning for the newest plan with waves, not a step: it must not displace a real next step
+        plans = [m for m in (Path(cfg["_root"]) / cfg["paths"]["plans"]).glob("*.md")
+                 if "### Wave " in m.read_text(encoding="utf-8", errors="replace") and not waves.waves_path(m).is_file()]
+        if plans:
+            newest = max(plans, key=lambda m: (m.stat().st_mtime, m.name))
+            warns.append("plan %s has no waves file: run waves.py init (define creates it)" % newest.name)
     ids = pr["proposed"](cfg, app_id)
     if ids:
         add("context", "%d decision(s) proposed, waiting for a person: %s" % (len(ids), ", ".join(ids[:3])))
@@ -235,7 +245,7 @@ def selftest():
 
     d = project()
     put(d / PLAN, "### Wave 1: Create\n")
-    assert "waves.py init" in first(run(d))["why"], "a plan without a waves file"
+    assert "waves.py init" in " ".join(run(d)["warnings"]), "a plan without a waves file is a warning"
     d = project()
     assert first(run(d, proposed=lambda c, a: ["D-004"]))["skill"] == "context", "proposed decisions: context"
     assert "describe the job to brief" in first(run(d))["why"], "nothing known"
@@ -251,6 +261,80 @@ def selftest():
 
     many = {"next": [{"skill": "s%d" % i, "why": "w", "wave": None, "app": None} for i in range(4)], "warnings": ["x"]}
     assert len(format_text(many)) <= 3, "three lines or fewer"
+    # review fixes: stalls, bad input, the plan of an entry, the upgrade line
+    fails = []
+
+    def case(name, fn):
+        try:
+            fn()
+        except BaseException as e:
+            fails.append("%s (%s: %s)" % (name, type(e).__name__, e))
+
+    def c_skip_wave0():
+        d = project({"brief": {"skip": {"sync": "own sync"}}})
+        waves_for(d, [{"id": "0", "name": "Prep", "tasks": ["sync"]}, {"id": "1", "name": "Create", "tasks": ["prototype"]}])
+        e = first(run(d))
+        assert e["skill"] == "prototype" and e["wave"] == "1", e
+
+    def c_skip_after_demo():
+        d = project({"brief": {"skip": {"prototype": "r1", "validate": "r2"}}})
+        data = waves_for(d, [{"id": "1", "name": "Create", "tasks": ["prototype", "validate"]}, {"id": "2", "name": "Edit", "tasks": ["annotate"]}])
+        waves.set_demo(data, "1", "approved", "Lan Pham")
+        waves.save_file(waves.waves_path(d / PLAN), data)
+        e = first(run(d))
+        assert e["skill"] == "annotate" and e["wave"] == "2", e
+
+    def c_blocked_task():
+        d = project()
+        data = waves_for(d, [{"id": "1", "name": "Create", "tasks": ["prototype", "validate"]}, {"id": "2", "name": "Edit", "tasks": ["annotate"]}])
+        waves.mark(data, "1", "validate", "done")
+        waves.mark(data, "1", "prototype", "blocked", note="waiting for the API")
+        waves.set_demo(data, "1", "approved", "Lan Pham")
+        waves.save_file(waves.waves_path(d / PLAN), data)
+        r = run(d)
+        assert r["next"] and r["next"][0]["skill"] == "waves" and "prototype" in r["next"][0]["why"] and "blocked" in r["next"][0]["why"], r
+        assert all(e["skill"] != "demo" for e in r["next"]), "no demo while a task is blocked"
+
+    def c_bad_waves_file():
+        d = project()
+        waves_for(d, two)
+        f = waves.waves_path(d / PLAN)
+        data = json.loads(f.read_text(encoding="utf-8"))
+        for what, edit in (("no plan", lambda x: x.pop("plan")), ("demo str", lambda x: x["waves"][0].__setitem__("demo", "x")),
+                           ("skill dict", lambda x: x["waves"][0]["tasks"][0].__setitem__("skill", {"a": 1}))):
+            bad = json.loads(json.dumps(data))
+            edit(bad)
+            f.write_text(json.dumps(bad), encoding="utf-8")
+            r = run(d, proposed=lambda c, a: ["D-004"])
+            assert first(r)["skill"] == "context" and len(r["warnings"]) == 1, (what, r)
+
+    def c_bad_brief():
+        for what, val in (("str", "x"), ("list", [1]), ("int", 5), ("routes strs", {"routes": ["x"]}),
+                          ("route skill list", {"routes": [{"skill": ["a"], "job": "j"}]})):
+            d = project({"brief": val})
+            r = run(d)
+            assert r["next"], (what, r)
+
+    def c_plan_in_entry():
+        d = project()
+        waves_for(d, two)
+        assert first(run(d))["plan"] == PLAN, first(run(d))
+
+    def c_upgrade_warning():
+        d = project()
+        old, new = d / "docs/plans/acme-web-old-2026-11-01.md", d / "docs/plans/acme-web-new-2026-12-01.md"
+        put(old, "### Wave 1: A\n")
+        put(new, "### Wave 1: A\n")
+        os.utime(old, (1, 1))
+        r = run(d)
+        assert first(r)["skill"] == "brief", r
+        assert len(r["warnings"]) == 1 and "waves.py init" in r["warnings"][0] and "new" in r["warnings"][0] and "old" not in r["warnings"][0], r
+
+    for nm, fn in (("skip wave 0", c_skip_wave0), ("skip after demo", c_skip_after_demo), ("blocked task", c_blocked_task),
+                   ("bad waves file", c_bad_waves_file), ("bad brief", c_bad_brief), ("plan in entry", c_plan_in_entry),
+                   ("upgrade warning", c_upgrade_warning)):
+        case(nm, fn)
+    assert not fails, "review cases failed: " + "; ".join(fails)
     print("nextstep.py selftest OK")
 
 

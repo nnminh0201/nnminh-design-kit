@@ -186,4 +186,4 @@ Run `validate` for the screens, states and flows of this wave (`V=<kit>/skills/v
 - New DS version for an existing app → `sync`. New component in the DS → `document`.
 
 ## Record the wave
-Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which prototype` prints one wave id: say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> prototype`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.
+Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which prototype` prints one wave id (several plans in flight: add `--plan <file>` when `next` or `define` named one, else `--app <id>`): say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> prototype`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.

@@ -5,7 +5,7 @@
 
 Added
 - New `scripts/waves.py` (`--help` lists the commands): the wave status file of a plan, `<paths.plans>/<plan stem>.waves.json`, written only by this script. `init` (merges: keeps every `done`, marks removed waves `dropped`, `--from` carries statuses from an earlier plan file), `mark`, `done`, `unblock`, `demo <wave> approved|not_needed --by "<name>"` (the name is required; "team", "agent" and "claude" are refused), `show`, `which <skill>` (the wave a skill's task belongs to) and `check` (a wave in the plan and not in the file, or the other way round; a task with an unknown skill).
-- New `kitconf.py next [--app <id>] [--json]` (`scripts/nextstep.py`): the next step in three lines or fewer, from config errors, a missing DS, an app behind the DS, the open wave (blocked by a question, a stale validation report, the next task, the demo), a plan without a waves file and proposed decisions. It reads files only and never runs a skill.
+- New `kitconf.py next [--app <id>] [--json]` (`scripts/nextstep.py`): the next step in three lines or fewer, from config errors, a missing DS, an app behind the DS, the open wave (blocked by a question, a stale validation report, the next task, a blocked task, the demo) and proposed decisions; a plan with waves and no waves file is a warning line. It reads files only and never runs a skill.
 - `kit.config.json > brief.routes` (the project's own skills, with `job` and `phrases`) and `brief.skip` (kit skills the project does not use, with a reason); `kitconf.py check` validates both. Defaults keep the earlier behaviour.
 
 Skills
@@ -19,7 +19,7 @@ Not done on purpose
 - The only evidence check is `validate`, and only for the open wave: a wave whose demo is approved is never reopened.
 
 Upgrade
-- Nothing changes for a project until it adds `brief.*` or runs `define`. A project that already has a plan with waves gets one line from `next` ("run waves.py init") until the waves file exists.
+- Nothing changes for a project until it adds `brief.*` or runs `define`. A project that already has a plan with waves gets one `WARN` line from `next` ("run waves.py init") for its newest plan until the waves file exists.
 - A project can move the routing block of its `CLAUDE.md` into `brief.routes` and `brief.skip` (see `docs/config.md`).
 - A kit update brings the skills and scripts; it does not edit `kit.config.json` or the project `CLAUDE.md`.
 
