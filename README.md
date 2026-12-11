@@ -56,7 +56,7 @@ Call a skill as `/kit:<skill>`. Claude also picks the right skill from a plain r
 
 | Skill | What it does |
 |---|---|
-| `brief` | Entry point. Finds out which job the request is and routes it. |
+| `brief` | Entry point. Finds out which job the request is and routes it, using the project state (`kitconf.py next`) and the project's own skills. |
 | `adopt` | Builds a base DS from a preset (shadcn or atelier), with Material 3 structure for mobile and tablet. |
 | `kickoff` | Sets up a project: config, DS link, stack, first app. |
 | `context` | Keeps product memory: overview, personas, UX principles, business rules, decision log, rules registry, and DESIGN.md, the design intent agents read before building. |
