@@ -1,6 +1,7 @@
 ---
 name: share
 description: "Draft the design handoff email for BA, QC and developers from a handoff package: subject from the project template, Figma link, demo links (app and each flow), key features or the version changelog written for business readers, and the package zip attached. Creates a DRAFT only for the user to review and send; never sends. Use when the user says 'write the handoff email', 'email BA/QC/Dev', 'send the design package by mail', 'handover email'. Use `handoff` to build the zip and `wireflow` or `mockup` for the Figma board. Also use for the same request in any language."
+effort: low
 ---
 
 # Handoff email

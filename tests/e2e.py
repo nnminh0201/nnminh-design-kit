@@ -19,6 +19,7 @@ import time
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -39,6 +40,7 @@ SELFTESTS = [
     [PY, S / "wireflow/scripts/figma_wireflow.py", "--selftest"],
     [PY, S / "validate/scripts/validation.py", "--selftest"],
     [PY, S / "sync/scripts/sync_ds.py", "--selftest"],
+    [PY, S / "kickoff/scripts/claude_settings.py", "--selftest"],
     [PY, S / "contribute/scripts/registry.py", "--selftest"],
     [PY, S / "review/scripts/audit_app.py", "--selftest"],
     [PY, S / "kickoff/scripts/scaffold.py", "--selftest"],
@@ -86,6 +88,24 @@ def check(cond, what, detail=""):
     print("ok  " + what)
 
 
+def frontmatter(path):
+    """Top-level keys of the leading --- block of a SKILL.md (values as written, quotes not stripped)."""
+    lines = path.read_text(encoding="utf-8").split("\n")
+    out = {}
+    if lines and lines[0] == "---":
+        for ln in lines[1:]:
+            if ln == "---":
+                break
+            m = re.match(r"([A-Za-z][\w-]*):\s*(.*)$", ln)
+            if m:
+                out[m.group(1)] = m.group(2)
+    return out
+
+
+EFFORT = {"share": "low", "kickoff": "low", "sync": "medium", "handoff": "medium", "document": "medium",
+          "wireflow": "medium"}
+
+
 def serve(folder):
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
@@ -114,7 +134,8 @@ def main():
     for c in ([PY, S / "handoff/scripts/pkg.py", "--help"], [PY, S / "validate/scripts/validation.py", "--help"],
               [PY, S / "sync/scripts/sync_ds.py", "--help"], [PY, S / "contribute/scripts/registry.py", "--help"],
               [PY, S / "review/scripts/audit_app.py", "--help"], [PY, S / "share/scripts/draft_email.py", "--help"],
-              [PY, S / "kickoff/scripts/scaffold.py", "--help"], [PY, S / "wireflow/scripts/demo_links.py", "fill", "--help"],
+              [PY, S / "kickoff/scripts/scaffold.py", "--help"], [PY, S / "kickoff/scripts/claude_settings.py", "--help"],
+              [PY, S / "wireflow/scripts/demo_links.py", "fill", "--help"],
               [PY, S / "annotate/scripts/spec_md.py", "--help"], ["node", S / "annotate/scripts/capture.js", "--help"],
               ["node", S / "validate/scripts/validate.js", "--help"], [PY, KIT / "scripts/kitconf.py", "--help"],
               [PY, KIT / "scripts/rules.py", "--help"], [PY, S / "context/scripts/decisions.py", "--help"],
@@ -123,6 +144,11 @@ def main():
               [PY, S / "explore/scripts/explore.py", "--help"]):
         run(c, KIT)
     check(True, "--help of every changed script")
+    for sk in sorted(x for x in (KIT / "skills").iterdir() if (x / "SKILL.md").is_file()):
+        fm = frontmatter(sk / "SKILL.md")
+        check(fm.get("name") == sk.name, "skill %s: name equals folder" % sk.name)
+        check(fm.get("effort") == EFFORT.get(sk.name), "skill %s: effort %s" % (sk.name, EFFORT.get(sk.name) or "none"), str(fm.get("effort")))
+        check("model" not in fm, "skill %s: no model in frontmatter" % sk.name)
     out = run([PY, S / "context/scripts/design.py", "--help"], KIT)
     check("confirm" in out, "design.py --help", out)
     for f in ("templates/CLAUDE.md", "skills/context/SKILL.md", "skills/explore/SKILL.md", "skills/prototype/SKILL.md",
@@ -149,6 +175,16 @@ def main():
     run([PY, KIT / "scripts/kitconf.py", "check"], d)
     out = run([PY, KIT / "scripts/kitconf.py", "skills"], d)
     check("handoff" in out and "sonnet" in out, "skills.<name> model/effort hints", out)
+    CS = S / "kickoff/scripts/claude_settings.py"
+    run([PY, CS, "effort", "medium", "--root", d], d)
+    sf = d / ".claude/settings.json"
+    check(json.loads(sf.read_text()) == {"effortLevel": "medium"}, "kickoff: claude_settings.py writes effortLevel")
+    before = sf.read_bytes()
+    out = run([PY, CS, "effort", "max", "--root", d], d, expect=1)
+    check(sf.read_bytes() == before and "ERROR" in out, "kickoff: claude_settings.py refuses max, file unchanged", out)
+    ks = (S / "kickoff/SKILL.md").read_text(encoding="utf-8")
+    check("claude_settings.py" in ks and "keeps Claude's default" in ks, "kickoff SKILL.md has the effort step")
+    shutil.rmtree(d / ".claude")
 
     # wave status file and the next step (waves.py, kitconf.py next, brief.skip)
     stage("waves and next")

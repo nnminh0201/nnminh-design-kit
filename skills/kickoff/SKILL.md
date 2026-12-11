@@ -1,6 +1,7 @@
 ---
 name: kickoff
 description: "Set up a project for the kit: ask for language, stack, DS and the first app, write `kit.config.json`, link and validate the DS profile, create the first app from the stack template, write the project CLAUDE.md, the empty local-component registry and CHANGELOG.md, then run a smoke test. Use when there is no `kit.config.json`, or the user says 'set up the kit', 'start a new project', 'new prototype repo', 'change the stack', 'add another app'. Do not use to build a DS from a preset (`adopt`) or to build screens (`prototype`). Also use for the same request in any language."
+effort: low
 ---
 
 # Kickoff: set up a project
@@ -74,6 +75,15 @@ Create each file only if it does not exist; otherwise ask (merge, skip or overwr
 
 ## Step 6b. Dress the skeleton with the DS
 The templates are DS-agnostic: their shell uses neutral `app-*` classes styled only with the shadcn alias variables. Before handing over, swap the shell parts for DS components from `catalog.md` (top bar, navigation rail / bottom tab bar, icon button, list, card), keeping the router and IDs. In `react`/`vue`, use the components named in `components.map`. Then run `review`'s `audit_app.py`: no native control without a DS class, no hard-coded value.
+
+## Step 6c. Default effort (optional)
+
+Step 2 already holds the four questions it allows, so ask this one on its own (one AskUserQuestion): "Default effort for sessions in this project?" Options: `keep Claude's default` (writes nothing), `low`, `medium`, `high`.
+
+- The user picks a level: from the project root run `python3 <kit>/skills/kickoff/scripts/claude_settings.py effort <level>` and report its one line. It writes `effortLevel` into `.claude/settings.json` and keeps every other key.
+- The user keeps Claude's default: write nothing.
+- Never choose a level for the user. `max` is not offered: it is not a persistent level.
+- A skill with its own `effort` in the frontmatter (see `docs/authoring.md`) replaces this level for its own turn.
 
 ## Step 7. Smoke test
 

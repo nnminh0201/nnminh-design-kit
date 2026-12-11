@@ -1,6 +1,7 @@
 ---
 name: handoff
 description: "Package a prototype into ONE zip for BA, QC and developers: feature list, changelog, QC checklist, Markdown spec per unit (route, how to reach and Figma link per screen instead of images), AGENTS.md with reading paths per role. Two modes: one feature (scope filter, optional lock or hide of everything else) or the whole app by version; works for single-file and multi-page apps. The zip has no screen images (they live on the Figma wireflow board), no loose .js files, and stays under the size target. Use when the user says 'package', 'hand off', 'handover', 'send to BA/QC', 'build the x.y.z package'. Use `annotate` for the spec itself, `wireflow` for the Figma board, `share` for the email. Also use for the same request in any language."
+effort: medium
 ---
 
 # Handoff package

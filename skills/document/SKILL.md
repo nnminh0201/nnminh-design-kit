@@ -1,6 +1,7 @@
 ---
 name: document
 description: "Maintain the DS profile and its documentation: change tokens and components at the source, rebuild the bundle, bump the version, write the changelog, sync tokens and components from Figma (large files in batches with a manifest on disk), protect intentional deviations, check contrast, and write clear DS docs for developers, QC, BA and designers (one component, a foundation, a release, or the whole DS) with facts taken from the CSS. Use when the user changes a DS token, component or style, shares a Figma link or file of the design system to update the DS, or asks to write, fix, review or explain DS docs ('doc for dev and QC', 'write the component spec', 'explain the DS to the team'). Do not use to bring an app to a new DS version (`sync`), to audit an app (`review`) or to write feature specs with screen captures (`annotate`). Also use for the same request in any language."
+effort: medium
 ---
 
 # Document: maintain the DS and its docs

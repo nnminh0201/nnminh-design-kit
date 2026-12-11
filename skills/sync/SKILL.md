@@ -1,6 +1,7 @@
 ---
 name: sync
 description: "Bring the latest DS version into one or more prototype apps: read the DS changelog since the app's version, replace the embedded DS CSS (html) or bump the DS package and re-import tokens (react, vue), sort every control into groups A/B/C/D, ask before touching local components, replace hard-coded values that map to exactly one token, update the version label, test and record the change. Use when the user says 'update the app to the new DS', 'sync with the latest DS', 'bump the design system', 'the DS has a new version', or when an app's version label is behind the DS profile. Use `document` to change the DS itself, `review` for a read-only audit, `contribute` to move local components into the DS. Also use for the same request in any language."
+effort: medium
 ---
 
 # Sync apps with the latest DS
