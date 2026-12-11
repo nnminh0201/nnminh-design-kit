@@ -32,6 +32,8 @@ S = KIT / "skills"
 PY = sys.executable
 SELFTESTS = [
     [PY, KIT / "scripts/kitconf.py", "--selftest"],
+    [PY, KIT / "scripts/waves.py", "--selftest"],
+    [PY, KIT / "scripts/nextstep.py", "--selftest"],
     [PY, S / "handoff/scripts/pkg.py", "--selftest"],
     [PY, S / "wireflow/scripts/demo_links.py", "--selftest"],
     [PY, S / "wireflow/scripts/figma_wireflow.py", "--selftest"],
@@ -117,7 +119,7 @@ def main():
               ["node", S / "validate/scripts/validate.js", "--help"], [PY, KIT / "scripts/kitconf.py", "--help"],
               [PY, KIT / "scripts/rules.py", "--help"], [PY, S / "context/scripts/decisions.py", "--help"],
               [PY, S / "document/scripts/catalog.py", "--help"], [PY, S / "verify/scripts/verify.py", "--help"],
-              [PY, S / "define/scripts/extract_rules.py", "--help"],
+              [PY, S / "define/scripts/extract_rules.py", "--help"], [PY, KIT / "scripts/waves.py", "--help"],
               [PY, S / "explore/scripts/explore.py", "--help"]):
         run(c, KIT)
     check(True, "--help of every changed script")
@@ -147,6 +149,56 @@ def main():
     run([PY, KIT / "scripts/kitconf.py", "check"], d)
     out = run([PY, KIT / "scripts/kitconf.py", "skills"], d)
     check("handoff" in out and "sonnet" in out, "skills.<name> model/effort hints", out)
+
+    # wave status file and the next step (waves.py, kitconf.py next, brief.skip)
+    stage("waves and next")
+    W, K = KIT / "scripts/waves.py", KIT / "scripts/kitconf.py"
+    plan = "docs/plans/acme-web-tasks-2026-12-11.md"
+    write(d / plan, "### Wave 0: Prep\n### Wave 1: Create\n")
+    run([PY, W, "init", "--plan", plan, "--app", "acme-web", "--waves", json.dumps([
+        {"id": "0", "name": "Prep", "tasks": ["document"]},
+        {"id": "1", "name": "Create", "tasks": ["prototype", "validate"], "blocked_by": ["Q3"]}])], d)
+    nxt = lambda: json.loads(run([PY, K, "next", "--json"], d))["next"]
+    e = nxt()[0]
+    check(e["skill"] == "document" and e["wave"] == "0", "next: the first task of the first open wave", str(e))
+    run([PY, W, "done", "0", "document", "--plan", plan], d)
+    e = nxt()[0]
+    check("Q3" in e["why"], "next: a blocked wave names its question", str(e))
+    run([PY, W, "unblock", "1", "Q3", "--plan", plan], d)
+    check(nxt()[0]["skill"] == "prototype", "next: after unblock the next task", str(nxt()))
+    check(run([PY, W, "which", "prototype", "--plan", plan], d).strip() == "1", "waves which: the wave of a skill")
+    run([PY, W, "done", "1", "prototype", "--plan", plan], d)
+    run([PY, W, "done", "1", "validate", "--plan", plan], d)
+    e = nxt()[0]
+    check(e["skill"] == "validate" and ("stale" in e["why"]), "next: a done validate without a fresh report goes first", str(e))
+    run([PY, W, "mark", "1", "validate", "skipped", "--plan", plan], d)
+    check(nxt()[0]["skill"] == "demo", "next: all tasks done, ask for the demo", str(nxt()))
+    run([PY, W, "demo", "1", "approved", "--by", "team", "--plan", plan], d, expect=1)
+    check(True, "waves demo: a team name is refused")
+    run([PY, W, "demo", "1", "approved", "--by", "Lan Pham", "--plan", plan], d)
+    check(all(x.get("wave") != "1" for x in nxt()), "next: an approved wave is closed", str(nxt()))
+    check("WARN" not in run([PY, W, "check", "--plan", plan], d), "waves check: no drift")
+    write(d / plan, "### Wave 0: Prep\n### Wave 1: Create\n### Wave 2: Edit\n")
+    run([PY, W, "init", "--plan", plan, "--app", "acme-web", "--waves", json.dumps([
+        {"id": "0", "name": "Prep", "tasks": ["document"]}, {"id": "1", "name": "Create", "tasks": ["prototype", "validate"]},
+        {"id": "2", "name": "Edit", "tasks": ["share", "handoff"]}])], d)
+    check(nxt()[0]["skill"] == "share" and "validate" not in str(nxt()[0]), "waves init: a merge keeps the done tasks", str(nxt()))
+    cfgp = d / "kit.config.json"
+    orig = cfgp.read_text(encoding="utf-8")
+    cfg_json = json.loads(orig)
+    cfg_json["brief"] = {"skip": {"share": "test"}}
+    cfgp.write_text(json.dumps(cfg_json, indent=1), encoding="utf-8")
+    e = nxt()[0]
+    check(e["skill"] == "handoff" and "skipped" in e["why"], "brief.skip: a skipped skill is never the next step", str(e))
+    run([PY, K, "check"], d)
+    cfgp.write_text(orig, encoding="utf-8")
+    for f in (plan, plan.replace(".md", ".waves.json")):
+        (d / f).unlink()
+    check(all("waves.py done" in (S / sk / "SKILL.md").read_text(encoding="utf-8") for sk in (
+        "sync", "document", "explore", "prototype", "validate", "annotate", "wireflow", "mockup", "handoff", "share")),
+          "wave-aware skills record their task")
+    check("waves.py init" in (S / "define/SKILL.md").read_text(encoding="utf-8") and
+          "kitconf.py next" in (S / "brief/SKILL.md").read_text(encoding="utf-8"), "define writes the waves file, brief reads next")
 
     # DS Vue layer + tailwind: false -> plain vue template with the @ds-vue alias
     ds_json = json.loads((d / "ds/acme/ds.json").read_text())

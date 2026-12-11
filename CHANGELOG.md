@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.17.0 · 2026-12-11
+`brief` routed a request by what the user said and knew nothing about the project: it could not say "wave 1 is built, the next job is `annotate`", the plan of `define` was Markdown for people only, and a project with skills of its own (or kit skills it must avoid) had to keep that routing by hand in its `CLAUDE.md`. The kit now keeps the status of each wave in a file, prints the next step from the project state, and lets a project declare its own skills and the kit skills it skips.
+
+Added
+- New `scripts/waves.py` (`--help` lists the commands): the wave status file of a plan, `<paths.plans>/<plan stem>.waves.json`, written only by this script. `init` (merges: keeps every `done`, marks removed waves `dropped`, `--from` carries statuses from an earlier plan file), `mark`, `done`, `unblock`, `demo <wave> approved|not_needed --by "<name>"` (the name is required; "team", "agent" and "claude" are refused), `show`, `which <skill>` (the wave a skill's task belongs to) and `check` (a wave in the plan and not in the file, or the other way round; a task with an unknown skill).
+- New `kitconf.py next [--app <id>] [--json]` (`scripts/nextstep.py`): the next step in three lines or fewer, from config errors, a missing DS, an app behind the DS, the open wave (blocked by a question, a stale validation report, the next task, the demo), a plan without a waves file and proposed decisions. It reads files only and never runs a skill.
+- `kit.config.json > brief.routes` (the project's own skills, with `job` and `phrases`) and `brief.skip` (kit skills the project does not use, with a reason); `kitconf.py check` validates both. Defaults keep the earlier behaviour.
+
+Skills
+- `brief` runs `kitconf.py next`, routes to `brief.routes`, never offers a skill in `brief.skip` and passes a wave id when `next` named one.
+- `define` writes the waves file after the plan is approved (`init`), keeps it in step when the plan changes, and records an approved demo only after the user names the person who approved it.
+- `sync`, `document`, `explore`, `prototype`, `validate`, `annotate`, `wireflow`, `mockup`, `handoff` and `share` end with "Record the wave": they mark their task `done` when they were handed a wave or `waves.py which` names one, ask when two waves match, and write nothing when there is no waves file. `validate` marks `done` only when the report has Fail 0.
+
+Not done on purpose
+- No skill starts the next one: the approval gates (new component, new page, `contribute`, the demo) stay with the user.
+- No default model or effort hints by skill, and no status for `verify` (it runs after development).
+- The only evidence check is `validate`, and only for the open wave: a wave whose demo is approved is never reopened.
+
+Upgrade
+- Nothing changes for a project until it adds `brief.*` or runs `define`. A project that already has a plan with waves gets one line from `next` ("run waves.py init") until the waves file exists.
+- A project can move the routing block of its `CLAUDE.md` into `brief.routes` and `brief.skip` (see `docs/config.md`).
+- A kit update brings the skills and scripts; it does not edit `kit.config.json` or the project `CLAUDE.md`.
+
+Tests: `waves.py --selftest`, `nextstep.py --selftest`, `kitconf.py --selftest`, `tests/e2e.py` (stage "waves and next").
+
 ## 0.16.0 · 2026-12-06
 Branches made by agent sessions carried generated names, so a branch list, a pull request list or a merge history said nothing about the work in them. A new kit rule names a branch after the work it carries.
 
