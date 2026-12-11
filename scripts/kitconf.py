@@ -13,6 +13,7 @@ Command line:
     python3 scripts/kitconf.py           # print the merged configuration
     python3 scripts/kitconf.py check     # validate; exit 1 on error
     python3 scripts/kitconf.py skills    # model and effort hints per skill (kit.config.json > skills)
+    python3 scripts/kitconf.py next [--app <id>] [--json]   # the next step from the project state, three lines or fewer
     python3 scripts/kitconf.py --app acme-mobile   # the merged configuration with that app's DS profile (apps[].ds)
     python3 scripts/kitconf.py hook prototype.post --app acme-web   # run an optional project command ({app}, {path}, {root})
     python3 scripts/kitconf.py contract --app acme-web   # the page contract of the app (apps[].pageContract), one line each;
@@ -1190,6 +1191,9 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
         print(__doc__)
         sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1] == "next":
+        import nextstep   # reads the project state and prints the next step; works without a kit.config.json
+        sys.exit(nextstep.main(sys.argv[2:]))
     c = load(app=sys.argv[sys.argv.index("--app") + 1] if "--app" in sys.argv[:-1] else None)
     if len(sys.argv) > 1 and sys.argv[1] == "skills":
         for k in SKILLS:
