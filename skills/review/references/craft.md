@@ -150,7 +150,7 @@ Signs that a screen was assembled from defaults, from the Impeccable lists (craf
 
 - One status per item, from "Item status" in `<kit>/skills/validate/references/a11y-web.md`: Pass, Partly, Missing, N/A, Can't tell. CR-07 alone keeps the script's words Deviates from the DS. Can't tell is never counted as Pass; N/A needs its reason.
 - Report: a **Craft** table `Code | Item | Status | Note` after the screen checklist tables, one line per CR item (and the tier A rows of the script), a note for every status other than Pass. Craft findings join the one numbered list of findings of [critique.md](critique.md), with their CR code.
-- Severity: a craft finding is **Should fix** at most, a measured fail too (a 130-character line is Should fix). Must fix stays with accessibility, the rules in force and experience (H scores). An `(observed: …)` item is Nice to have at most.
+- Severity: a craft finding is **Should fix** at most, a measured fail too (a 130-character line is Should fix); CR-08 and CR-09 are the exception and keep the `validate` severity. Must fix stays with accessibility, the rules in force and experience (H scores). An `(observed: …)` item is Nice to have at most.
 - CR-08 and CR-09 findings belong to `validate` and keep its severity; CR-07 is a DS deviation with an offer of the audit; CR-26 is scored with H8.
 - No overall score and no percentage of items passed.
 - A craft finding never asks for a value outside the DS, and never adds or changes a kit rule.
