@@ -1056,6 +1056,22 @@ def main():
                       and sorted(f.name for f in (cdir / "after").glob("*.png")) == shots_after
                       and cmd_md.read_text() == md,
                       "validation.py snap --tag figma: the before and after shots and before-after.md are untouched")
+                # changes --left figma --right after: figma-vs-build.md next to before-after.md, which stays as it was
+                CH = [PY, S / "validate/scripts/validation.py", "changes", "--app", "acme-web", "--dir", chg, "--name", "2026-12-11-t"]
+                diff_before = sorted(f.name for f in (cdir / "diff").glob("*"))
+                out = run(CH + ["--left", "figma", "--right", "after", "--note", "S01=Header differs"], d)
+                fvb = cdir / "figma-vs-build.md"
+                fmd = fvb.read_text()
+                flinks = re.findall(r"!\[\]\(<?([^)>]+)>?\)", fmd)
+                check(len(out.strip().splitlines()) == 2 and "differing" in out.splitlines()[0] and "Report:" in out.splitlines()[1]
+                      and "Header differs" in fmd and len(flinks) >= 4 and all((cdir / x).is_file() for x in flinks)
+                      and any(x.startswith("figma/") for x in flinks) and any(x.startswith("after/") for x in flinks)
+                      and "Text rendering differs between Figma and Chromium" in fmd and "Height: frame 700 px" in fmd,
+                      "validation.py changes --left figma --right after: figma-vs-build.md with both image links, the noise note and the heights", fmd[:1500] + out)
+                check(cmd_md.read_text() == md and sorted(f.name for f in (cdir / "diff").glob("*")) == diff_before,
+                      "validation.py changes --left figma: before-after.md and diff/ are untouched")
+                out = run(CH + ["--left", "before", "--right", "figma"], d, expect=1)
+                check(out.startswith("ERROR:") and "figma/after" in out, "validation.py changes: a pair that is not supported stops with an ERROR line", out)
             # a view that fails (a step that cannot run) is reported, never dropped silently; the other shots are kept
             write(chg / "plan.json", json.dumps({"screens": [{"id": "S01", "route": ""},
                                                              {"id": "S03", "route": "", "steps": [{"click": "#no-such-control", "timeout": 300}]}]}))
