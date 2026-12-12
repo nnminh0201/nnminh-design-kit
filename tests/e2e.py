@@ -154,6 +154,14 @@ def main():
     for f in ("templates/CLAUDE.md", "skills/context/SKILL.md", "skills/explore/SKILL.md", "skills/prototype/SKILL.md",
               "skills/mockup/SKILL.md", "skills/document/SKILL.md", "skills/sync/SKILL.md", "skills/review/SKILL.md"):
         check("DESIGN.md" in (KIT / f).read_text(encoding="utf-8"), "%s mentions DESIGN.md" % f)
+    ds_skill = (S / "document/SKILL.md").read_text(encoding="utf-8")
+    cfg_doc = (KIT / "docs/config.md").read_text(encoding="utf-8")
+    check(all(w in ds_skill for w in ("export-code-connect", "figma-code-connect", "UNMAPPED.md", "never publishes")),
+          "document SKILL.md: the Code Connect export step, UNMAPPED.md, figma-code-connect and 'never publishes'")
+    check(all(w in cfg_doc for w in ("export-code-connect", "fileKey", "--import-from")),
+          "docs/config.md: export-code-connect, fileKey and --import-from")
+    check(not any(".figma.tsx" in x or re.search(r"\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{22}\b", x) for x in (ds_skill, cfg_doc)),
+          "document SKILL.md and docs/config.md: no .figma.tsx and no Figma file key shape")
 
     d = Path(tempfile.mkdtemp(prefix="kit-e2e-"))
     print("project:", d)
