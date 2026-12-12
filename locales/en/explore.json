@@ -1,6 +1,7 @@
 {
   "explore.banner": "Direction {letter} · exploration, not the final design",
-  "explore.briefTemplate": "# Exploration: {title}\n\nDate: {date} · App: {app}\n\n## Design question\n\n{question}\n\n## What must stay true\n\n- Requirements and business rules (R-ids from the plan, or the request):\n- Product principles and constraints that apply:\n- DS rules that apply (rules.md):\n\n## What can vary between directions\n\n- Structure and navigation:\n- Main interaction:\n- Information density and order:\n\n## How the user will judge\n\n- \n\n## Out of scope\n\n- Visual style outside the DS (colours, fonts, radii)\n",
+  "explore.briefTemplate": "# Exploration: {title}\n\nDate: {date} · App: {app}\n\n## Design question\n\n{question}\n\n## What must stay true\n\n- Requirements and business rules (R-ids from the plan, or the request):\n- Product principles and constraints that apply:\n- DS rules that apply (rules.md):\n\n## What can vary between directions\n\n- Structure and navigation:\n- Main interaction:\n- Information density and order:\n{axes}\n## How the user will judge\n\n- \n\n## Out of scope\n\n- Visual style outside the DS (colours, fonts, radii)\n",
+  "explore.briefAxes": "- Chosen axes of difference (they add to the structural difference, never replace it; DS values only): {axes}\n",
   "explore.compareTitle": "Compare directions",
   "explore.view": "View",
   "explore.phone": "Phone",
@@ -29,5 +30,10 @@
   "explore.decisionMdReason": "**Why:** {reason}",
   "explore.decisionMdMerge": "**Parts kept from other directions:**",
   "explore.decisionMdRejected": "**Not chosen:**",
-  "explore.decisionMdMeta": "Decided by {by} on {on}. The chosen page is the input of the prototype skill."
+  "explore.decisionMdMeta": "Decided by {by} on {on}. The chosen page is the input of the prototype skill.",
+  "explore.axes": "Axes of difference",
+  "explore.axis.density": "Density",
+  "explore.axis.layout": "Layout",
+  "explore.axis.motion": "Motion",
+  "explore.axis.easing": "Easing"
 }

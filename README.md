@@ -62,7 +62,7 @@ Call a skill as `/kit:<skill>`. Claude also picks the right skill from a plain r
 | `context` | Keeps product memory: overview, personas, UX principles, business rules, decision log, rules registry, and DESIGN.md, the design intent agents read before building. |
 | `define` | Splits requirements into units, questions for PM or BA, waves and a traceability matrix. To port an existing page, `extract_rules.py` drafts a parity checklist. |
 | `explore` | Builds two to four design directions with the DS and records the chosen one. |
-| `prototype` | Builds screens and flows with the DS. Asks before any new component or page. Editing an existing screen: takes before and after shots and writes a `before-after.md` for the reviewer. A ported page ends with a parity check. |
+| `prototype` | Builds screens and flows with the DS. Asks before any new component or page. Editing an existing screen: takes before and after shots and writes a `before-after.md` for the reviewer. A ported page ends with a parity check. Ends with a read-only craft pass that reports type, spacing and alignment findings and changes nothing (`prototype.craftPass: false` turns it off). |
 | `validate` | Checks a prototype in the browser: errors, overflow, accessibility, focus, touch targets, states, flows, visual changes. Named states cover brand themes and 200% text. Known findings can be waived with a reason, and each finding is marked new or carried over. `validation.py status` says whether the last report is still current, so other skills do not run the checks again. |
 | `annotate` | Writes a Markdown spec per unit, with captures, pins, token-level style notes and flows. |
 | `wireflow` | Puts a flow board on Figma and updates an existing board in place, so shared links keep working. |
@@ -70,12 +70,12 @@ Call a skill as `/kit:<skill>`. Claude also picks the right skill from a plain r
 | `handoff` | Builds one zip for BA, QC and developers. `pkg.py relink` adds Figma links to a draft package; `pkg.py smoke` opens the unpacked package in Chromium. `pkg.py capture` takes screenshots only of the screens that changed. |
 | `share` | Drafts the handoff email. It never sends. |
 | `verify` | Compares the developers' build with the approved prototype. Each difference is a defect or an approved deviation. |
-| `review` | Two read-only modes: audits an app against the DS and proposes fixes, or critiques one screen or flow with a screen-type checklist. |
+| `review` | Two read-only modes: audits an app against the DS and proposes fixes, or critiques one screen or flow with a screen-type checklist and a craft checklist (hierarchy, spacing, alignment, typography inside the DS, partly measured in the browser by `validation.py craft`). |
 | `sync` | Brings a new DS version into the apps. |
 | `contribute` | Scores local components and proposes them to the DS, with two approval gates. |
 | `document` | Maintains DS tokens, components and documentation. |
 
-Review checklists ship with the skills: accessibility for web and mobile ([validate/references](skills/validate/references)), states and edge data ([prototype/references](skills/prototype/references)), motion, a heuristics rubric and 15 screen-type checklists such as sign-in, form, table, settings and long AI tasks ([review/references](skills/review/references)).
+Review checklists ship with the skills: accessibility for web and mobile ([validate/references](skills/validate/references)), states and edge data ([prototype/references](skills/prototype/references)), motion, a heuristics rubric, a craft checklist and 15 screen-type checklists such as sign-in, form, table, settings and long AI tasks ([review/references](skills/review/references)).
 
 ### Skill map
 
