@@ -27,7 +27,9 @@ Commands:
   catalog.py export-code-connect --out <dir> [--stack react|vue|html|all] [--app <id>] [--import-from <specifier>] [--force]
                                    Write Code Connect files from catalog.json > figma and ds.json > figma.libraries[].fileKey:
                                    react/ and vue/ <Component>.figma.ts templates (no property mapping), html/ snippets and
-                                   INDEX.md; UNMAPPED.md lists what has no mapping. Existing files stay unless --force.
+                                   INDEX.md; UNMAPPED.md lists what has no mapping (a stack skipped for want of an import
+                                   specifier counts once too). Existing component files stay unless --force; UNMAPPED.md and
+                                   html/INDEX.md are generated lists and always rewritten (hand edits there are lost).
                                    Never calls Figma and never publishes.
 
 Runs from a project (kit.config.json > ds) or with --ds <profile folder>. Never commits or sends anything.
@@ -744,6 +746,8 @@ def render_index(cfg, rows):
 
 
 def cmd_export(cfg, d, a):
+    if not str(a.out).strip():
+        die("--out must name a folder")
     if a.stack:
         stack = a.stack
     elif "apps" in cfg:  # a project: the stack of --app, else of the project
@@ -777,6 +781,9 @@ def cmd_export(cfg, d, a):
         p = out / rel
         if p.is_symlink() or (p.exists() and not p.is_file()) or root not in p.resolve().parents:
             die("%s is not a plain file inside --out: nothing was written" % rel)
+        top = next((q for q in p.parents if q.exists()), None)  # the first folder above the target that is there
+        if top is not None and not top.is_dir():
+            die("%s is not a folder, so %s cannot be written: nothing was written" % (top, rel))
         generated = rel in ("UNMAPPED.md", "html/INDEX.md")  # generated lists: always rewritten
         if p.exists() and not a.force and not generated:
             skip += 1
@@ -790,7 +797,7 @@ def cmd_export(cfg, d, a):
             p.write_bytes(text.encode("utf-8"))
     except OSError as e:
         die("could not write %s: %s" % (one_line(getattr(e, "filename", "") or a.out), one_line(e.strerror or e)))
-    n = len(plan["unmapped"])
+    n = len({(r == STACK_SKIP, cid) for _, cid, r, _ in plan["unmapped"]})  # components, once each under --stack all
     print("%d written \u00b7 %d skipped (already there) \u00b7 %d without mapping" % (len(always), skip, n))
     print("Files: %s" % a.out)
     nokey = any(r == "noFileKey" for _, _, r, _ in plan["unmapped"])
@@ -1099,6 +1106,42 @@ def _selftest_export():
     (pd / "catalog.json").write_text(json.dumps({"components": [{"id": "x", "code": "str", "figma": {"node": "1:2"}}]}), encoding="utf-8")
     code, o = go(d / "cc-bad", "react", "acme-ui")
     assert code == 1 and o.startswith("ERROR:") and not (d / "cc-bad").exists(), o
+    # preflight guards: nothing is written when a target, or a folder above it, is not usable
+    setup(comps)
+    out6 = d / "cc-guard"
+    out6.mkdir()
+    (out6 / "vue").write_text("a file where the vue folder belongs")
+    code, o = go(out6, "all", "acme-ui")
+    assert code == 1 and o.startswith("ERROR:") and tree(out6) == ["vue"], (o, tree(out6))
+    out6b = d / "cc-guard-dir"
+    (out6b / "react/Button.figma.ts").mkdir(parents=True)
+    code, o = go(out6b, "react", "acme-ui")
+    assert code == 1 and o.startswith("ERROR:") and tree(out6b) == [], (o, tree(out6b))
+    out6c = d / "cc-guard-link"
+    (out6c / "react").mkdir(parents=True)
+    (d / "elsewhere.ts").write_text("outside")
+    (out6c / "react/Button.figma.ts").symlink_to(d / "elsewhere.ts")
+    code, o = go(out6c, "react", "acme-ui", force=True)
+    assert code == 1 and o.startswith("ERROR:") and (d / "elsewhere.ts").read_text() == "outside" and not (out6c / "UNMAPPED.md").exists(), o
+    out6d = d / "cc-guard-linkdir"
+    out6d.mkdir()
+    (d / "elsewhere").mkdir()
+    (out6d / "react").symlink_to(d / "elsewhere", target_is_directory=True)
+    code, o = go(out6d, "react", "acme-ui")
+    assert code == 1 and o.startswith("ERROR:") and tree(d / "elsewhere") == [], o
+    code, o = go("", "html")
+    assert code == 1 and o.startswith("ERROR:") and "--out" in o, o
+    # a duplicate file name is listed with the file that was kept
+    setup([comps[0], comp("button-2", "Button 2", react="Button", node="8:8")])
+    out7 = d / "cc-dup"
+    code, o = go(out7, "react", "acme-ui")
+    assert code == 0 and "- Button 2 (button-2): Same file name as another component (react/Button.figma.ts); only the first one is exported." in \
+        (out7 / "UNMAPPED.md").read_text(encoding="utf-8"), o
+    # the count is of components: one without a mapping counts once under --stack all
+    setup([comp("chip", "Chip", react="Chip", html=".acme-chip"), comp("badge", "Badge", react="Foo bar", vue="Foo bar", node="5:6")])
+    code, o = go(d / "cc-count", "all", "acme-ui")
+    um = (d / "cc-count/UNMAPPED.md").read_text(encoding="utf-8")
+    assert code == 0 and o.splitlines()[0].endswith("\u00b7 2 without mapping") and um.count("\n- ") == 4, (o, um)
     # SEC-902: a hostile name cannot add a list item, a table row or a column to the Markdown lists
     evil = "Evil | name\nwith `ticks` and\r- fake item"
     setup([comp("e1", evil, html=".acme-x", node="1:1", comp_name=evil), comp("e|2\n- x", evil), comp("ok", "Ok", html=".acme-ok", node="2:2", comp_name="Ok")])
@@ -1152,7 +1195,7 @@ def main():
     p.add_argument("--app", help="app whose stack and DS profile are used")
     p.add_argument("--import-from", help="import specifier of the components (npm package or folder alias); needed for react, "
                                          "and for vue unless ds.json > components.vue.package is an npm name")
-    p.add_argument("--force", action="store_true", help="replace files that already exist (hand edits are lost)")
+    p.add_argument("--force", action="store_true", help="replace component files that already exist (hand edits are lost); UNMAPPED.md and html/INDEX.md are always rewritten")
     a = ap.parse_args()
     cfg, d = profile(a)
     {"build": cmd_build, "check": cmd_check, "find": cmd_find, "show": cmd_show, "set": cmd_set, "scan": cmd_scan, "patterns": cmd_patterns,
