@@ -1,0 +1,15 @@
+{
+  "document.unmapped.title": "Component chưa có ánh xạ Code Connect",
+  "document.unmapped.noFigma": "Danh mục chưa có ánh xạ Figma (catalog.json > figma).",
+  "document.unmapped.deprecated": "Đã ngừng dùng, thay bằng {replacedBy}; không xuất.",
+  "document.unmapped.noCode": "Danh mục chưa có tên code cho stack này.",
+  "document.unmapped.noNode": "Danh mục chưa có mã node Figma (figma.node).",
+  "document.unmapped.noFileKey": "Chưa có file key của Figma (ds.json > figma.libraries[].fileKey).",
+  "document.unmapped.duplicate": "Trùng tên file với component khác ({file}); chỉ component đầu tiên được xuất.",
+  "document.unmapped.noSpecifier": "Bỏ qua stack này: chưa có đường dẫn import; truyền --import-from <specifier>.",
+  "document.unmapped.next": "Hoàn thiện ánh xạ thuộc tính bằng skill figma-code-connect rồi publish.",
+  "document.index.title": "Đoạn HTML cho component Figma",
+  "document.index.component": "Component Figma",
+  "document.index.node": "node",
+  "document.index.snippet": "đoạn HTML"
+}

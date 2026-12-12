@@ -24,17 +24,24 @@ Commands:
   catalog.py scan --app <id>       Count component classes used in an app and list deprecated ones still in use
                                    (catalogue of the app's own DS profile when kit.config.json > apps[].ds is set).
 
+  catalog.py export-code-connect --out <dir> [--stack react|vue|html|all] [--app <id>] [--import-from <specifier>] [--force]
+                                   Write Code Connect files from catalog.json > figma and ds.json > figma.libraries[].fileKey:
+                                   react/ and vue/ <Component>.figma.ts templates (no property mapping), html/ snippets and
+                                   INDEX.md; UNMAPPED.md lists what has no mapping. Existing files stay unless --force.
+                                   Never calls Figma and never publishes.
+
 Runs from a project (kit.config.json > ds) or with --ds <profile folder>. Never commits or sends anything.
 """
 import argparse
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(KIT / "scripts"))
-from kitconf import load, app as app_cfg, DS_DEFAULTS, _merge, css_load  # noqa: E402
+from kitconf import load, app as app_cfg, DS_DEFAULTS, _merge, css_load, t  # noqa: E402
 from rules import ascii_fold  # noqa: E402
 
 SCHEMA = "kit-catalog/1"
@@ -685,6 +692,112 @@ def plan_export(data, ds, stack, import_from):
     return {"files": files, "unmapped": unmapped, "indexRows": rows}
 
 
+STACK_SKIP = "noSpecifier"  # a stack skipped under --stack all: its specifier could not be resolved
+STACK_FREE = ("deprecated", "noFigma")  # reasons that do not depend on the stack: listed once under --stack all
+
+
+def plan_all(data, ds, stacks, import_from, named):
+    """plan_export for several stacks. A stack whose specifier cannot be resolved raises ValueError when it was asked for by
+    name (named=True), else it is skipped and listed. Returns {"files", "unmapped": [(stack|None, id, reason, detail)], "indexRows"}."""
+    files, unmapped, rows, seen = [], [], [], set()
+    for s in stacks:
+        try:
+            r = plan_export(data, ds, s, import_from)
+        except ValueError as e:
+            if named:
+                raise
+            unmapped.append((s, s, STACK_SKIP, str(e)))
+            continue
+        files += r["files"]
+        rows += r["indexRows"]
+        for cid, reason, detail in r["unmapped"]:
+            if reason in STACK_FREE:
+                if (cid, reason) in seen:
+                    continue
+                seen.add((cid, reason))
+                unmapped.append((None, cid, reason, detail))
+            else:
+                unmapped.append((s if len(stacks) > 1 else None, cid, reason, detail))
+    return {"files": files, "unmapped": unmapped, "indexRows": rows}
+
+
+def render_unmapped(cfg, unmapped, names):
+    """UNMAPPED.md: a heading, one list line per entry '- <name> (<id>): <reason>', then the next step. Every cell passes md_cell
+    (SEC-902), so a name with a line break or a '|' cannot start a second item or break the line."""
+    out = ["# " + t(cfg, "document.unmapped.title"), ""]
+    for stack, cid, reason, detail in unmapped:
+        if reason == STACK_SKIP:
+            out.append("- %s (stack): %s" % (md_cell(stack), t(cfg, "document.unmapped.noSpecifier")))
+            continue
+        why = t(cfg, "document.unmapped." + reason, replacedBy=md_cell(detail) or "-", file=md_cell(detail))
+        tag = " [%s]" % md_cell(stack) if stack else ""
+        out.append("- %s (%s)%s: %s" % (md_cell(names.get(cid) or cid), md_cell(cid), tag, why))
+    return "\n".join(out + ["", t(cfg, "document.unmapped.next"), ""])
+
+
+def render_index(cfg, rows):
+    """html/INDEX.md: the table 'Figma component | node | snippet', every cell through md_cell."""
+    out = ["# " + t(cfg, "document.index.title"), "",
+           "| %s | %s | %s |" % tuple(md_cell(t(cfg, "document.index." + k)) for k in ("component", "node", "snippet")), "|---|---|---|"]
+    out += ["| %s |" % " | ".join(md_cell(c) for c in row) for row in rows]
+    return "\n".join(out) + "\n"
+
+
+def cmd_export(cfg, d, a):
+    if a.stack:
+        stack = a.stack
+    elif "apps" in cfg:  # a project: the stack of --app, else of the project
+        stack = app_cfg(cfg, a.app)["stack"] if a.app else cfg["stack"]
+    else:
+        die("--stack is needed without a project")
+    if stack != "all" and stack not in CC_STACKS:
+        die("stack must be one of: %s, all (got %s)" % (", ".join(CC_STACKS), one_line(stack)))
+    try:
+        data = read_cat(cfg, d)
+    except (ValueError, OSError) as e:  # not JSON, not UTF-8, not readable
+        die("%s cannot be read: %s" % (cat_path(cfg, d).name, one_line(e)))
+    if not isinstance(data, dict) or not isinstance(data.get("components"), list) or not all(isinstance(c, dict) for c in data["components"]):
+        die("%s: components must be a list of objects" % cat_path(cfg, d).name)
+    try:
+        plan = plan_all(data, cfg["_ds"], CC_STACKS if stack == "all" else (stack,), a.import_from, stack != "all")
+    except ValueError as e:
+        die(str(e))
+    except (AttributeError, TypeError, KeyError) as e:
+        die("%s has an unexpected shape (%s: %s)" % (cat_path(cfg, d).name, type(e).__name__, one_line(e)))
+    names = {str(c.get("id") or ""): c.get("name") for c in data["components"]}
+    files = list(plan["files"])
+    if stack in ("html", "all"):
+        files.append(("html/INDEX.md", render_index(cfg, plan["indexRows"])))
+    out = Path(a.out)
+    if out.exists() and not out.is_dir():
+        die("--out %s exists and is not a folder" % a.out)
+    root = out.resolve()
+    todo, skip, always = [], 0, []
+    for rel, text in files + [("UNMAPPED.md", render_unmapped(cfg, plan["unmapped"], names))]:
+        p = out / rel
+        if p.is_symlink() or (p.exists() and not p.is_file()) or root not in p.resolve().parents:
+            die("%s is not a plain file inside --out: nothing was written" % rel)
+        generated = rel in ("UNMAPPED.md", "html/INDEX.md")  # generated lists: always rewritten
+        if p.exists() and not a.force and not generated:
+            skip += 1
+        else:
+            todo.append((p, text))
+            if not generated:
+                always.append(rel)
+    try:
+        for p, text in todo:  # the whole plan succeeded: only now anything is written
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(text.encode("utf-8"))
+    except OSError as e:
+        die("could not write %s: %s" % (one_line(getattr(e, "filename", "") or a.out), one_line(e.strerror or e)))
+    n = len(plan["unmapped"])
+    print("%d written \u00b7 %d skipped (already there) \u00b7 %d without mapping" % (len(always), skip, n))
+    print("Files: %s" % a.out)
+    nokey = any(r == "noFileKey" for _, _, r, _ in plan["unmapped"])
+    print("%d without mapping: %s/UNMAPPED.md%s" % (n, str(a.out).rstrip("/") or "/",
+                                                  " (no file key: fill ds.json > figma.libraries[].fileKey)" if nokey else ""))
+
+
 def selftest():
     assert slug("Trang danh sách (List Page)") == "trang-danh-sach-list-page" and slug("Đơn") == "don", slug("Trang danh sách")
     import tempfile
@@ -730,6 +843,7 @@ def selftest():
     assert "56 px" in buf.getvalue() and "Tabs" not in buf.getvalue(), buf.getvalue()
     assert deviations({"_ds": {"deviations": [{"component": "A", "text": "t"}]}}, d) == [{"component": "A", "text": "t"}]
     _selftest_code_connect()
+    _selftest_export()
     print("catalog.py selftest OK")
 
 
@@ -876,6 +990,145 @@ def _selftest_code_connect():
         raise AssertionError("unknown stack")
 
 
+def _selftest_export():
+    """The export command on a temp profile: files, counts, no overwrite, nothing half-written, escaping in the Markdown lists."""
+    import contextlib, io, tempfile
+    d = Path(tempfile.mkdtemp(prefix="catalog-export-"))
+    pd = d / "ds"
+    pd.mkdir()
+
+    def comp(cid, name, react="", vue="", html="", node="", comp_name="", key="", **kw):
+        c = {"id": cid, "name": name, "class": None, "variants": [], "structure": "", "status": "active", "replacedBy": None,
+             "code": {"html": html, "react": react, "vue": vue}, "figma": {"component": comp_name, "key": key, "node": node}}
+        c.update(kw)
+        return c
+    comps = [comp("button", "Button", react="`<Button>`", html=".acme-btn", node="1:2", comp_name="Button", key="k1",
+                  variants=[{"name": "primary", "class": "acme-btn--primary", "default": True}], structure="`<button>`"),
+             comp("card", "Card", vue="Card", html=".acme-card", node="3:4", comp_name="Card"),
+             comp("chip", "Chip", react="Chip", html=".acme-chip"),
+             comp("link-old", "Link old", react="Link", node="9:9", status="deprecated", replacedBy="link"),
+             comp("badge", "Badge", react="Foo bar", node="5:6"),
+             comp("modal", "Modal", react="Modal", html=".acme-modal", comp_name="Modal")]
+    ds = {"name": "Acme Web", "figma": {"libraries": [{"platform": "web", "fileKey": "AbC123"}]},
+          "components": {"vue": {"package": "./libs/ds-vue"}}}
+
+    def setup(components, dsj=ds):
+        (pd / "ds.json").write_text(json.dumps(dsj), encoding="utf-8")
+        (pd / "catalog.json").write_text(json.dumps({"schema": SCHEMA, "components": components}), encoding="utf-8")
+
+    def go(out, stack=None, import_from=None, force=False, ds_dir=pd):
+        buf = io.StringIO()
+        ns = argparse.Namespace(ds=str(ds_dir), app=None, out=str(out), stack=stack, import_from=import_from, force=force)
+        code = 0
+        with contextlib.redirect_stdout(buf):
+            try:
+                c2, dd = profile(ns)
+                cmd_export(c2, dd, ns)
+            except SystemExit as e:
+                code = 1 if e.code else 0
+        return code, buf.getvalue()
+
+    def tree(out):
+        return sorted(str(f.relative_to(out)) for f in Path(out).rglob("*") if f.is_file()) if Path(out).exists() else []
+    setup(comps)
+    out = d / "cc"
+    code, o = go(out, "react", "acme-ui")
+    lines = o.splitlines()
+    assert code == 0 and len(lines) == 3, o
+    assert lines[0] == "1 written \u00b7 0 skipped (already there) \u00b7 5 without mapping", lines
+    assert lines[1] == "Files: %s" % out and lines[2] == "5 without mapping: %s/UNMAPPED.md" % out, lines
+    assert tree(out) == ["UNMAPPED.md", "react/Button.figma.ts"], tree(out)
+    um = (out / "UNMAPPED.md").read_text(encoding="utf-8")
+    for want in ("# Components without a Code Connect mapping", "- Chip (chip): No Figma mapping", "- Link old (link-old): Deprecated, replaced by link;",
+                 "- Badge (badge): No code name for this stack", "- Modal (modal): No Figma node id", "- Card (card): No code name for this stack",
+                 "Complete the property mapping with the figma-code-connect skill, then publish."):
+        assert want in um, (want, um)
+    assert um.count("\n- ") == 5, um
+    keep = (out / "react/Button.figma.ts").read_text(encoding="utf-8")
+    assert "// url=https://www.figma.com/design/AbC123/Acme-Web?node-id=1-2\n" in keep, keep
+    # second run: nothing replaced, a hand edit survives; --force replaces
+    (out / "react/Button.figma.ts").write_text(keep + "// hand edit\n", encoding="utf-8")
+    code, o = go(out, "react", "acme-ui")
+    assert code == 0 and o.splitlines()[0] == "0 written \u00b7 1 skipped (already there) \u00b7 5 without mapping", o
+    assert (out / "react/Button.figma.ts").read_text(encoding="utf-8").endswith("// hand edit\n")
+    code, o = go(out, "react", "acme-ui", force=True)
+    assert o.splitlines()[0].startswith("1 written \u00b7 0 skipped") and (out / "react/Button.figma.ts").read_text(encoding="utf-8") == keep, o
+    # all stacks: vue resolves through --import-from, html gets an index
+    out2 = d / "cc-all"
+    code, o = go(out2, "all", "acme-ui")
+    assert code == 0 and len(o.splitlines()) == 3, o
+    assert tree(out2) == ["UNMAPPED.md", "html/INDEX.md", "html/button.html", "html/card.html", "html/modal.html", "react/Button.figma.ts", "vue/Card.figma.ts"], tree(out2)
+    assert o.splitlines()[0].startswith("5 written \u00b7 0 skipped"), o
+    idx = (out2 / "html/INDEX.md").read_text(encoding="utf-8")
+    assert "| Figma component | node | snippet |\n|---|---|---|\n| Button | 1:2 | \\<button class=\"acme-btn acme-btn--primary\"\\>\u2026\\</button\\> |" in idx, idx
+    um = (out2 / "UNMAPPED.md").read_text(encoding="utf-8")
+    assert um.count("- Chip (chip): No Figma mapping") == 1 and "- Badge (badge) [react]: No code name" in um and "- Badge (badge) [vue]: No code name" in um, um
+    # all stacks without a specifier: react and vue are skipped and listed, html still exports
+    out3 = d / "cc-nospec"
+    code, o = go(out3, "all")
+    assert code == 0 and tree(out3) == ["UNMAPPED.md", "html/INDEX.md", "html/button.html", "html/card.html", "html/modal.html"], (o, tree(out3))
+    um = (out3 / "UNMAPPED.md").read_text(encoding="utf-8")
+    assert "- react (stack): Stack skipped: no import specifier" in um and "- vue (stack): Stack skipped" in um, um
+    # a named stack without a specifier is an error and writes nothing (vue with a folder package, react without a default)
+    for st in ("vue", "react"):
+        out4 = d / ("cc-err-" + st)
+        code, o = go(out4, st)
+        assert code == 1 and o.startswith("ERROR:") and "--import-from" in o and tree(out4) == [] and not out4.exists(), (o, tree(out4))
+    code, o = go(d / "cc-err-stack", "svelte")
+    assert code == 1 and o.startswith("ERROR:") and not (d / "cc-err-stack").exists(), o
+    # vue with an npm package needs no flag
+    setup(comps, dict(ds, components={"vue": {"package": "@acme/vue@1.0.0"}}))
+    code, o = go(d / "cc-vue", "vue")
+    assert code == 0 and "// source=@acme/vue\n" in (d / "cc-vue/vue/Card.figma.ts").read_text(encoding="utf-8"), o
+    # no file key: nothing for react, the line names ds.json, html still works
+    setup(comps, {"name": "Acme Web", "figma": {"libraries": [{"platform": "web", "fileKey": None}]}})
+    code, o = go(d / "cc-nokey", "react", "acme-ui")
+    assert code == 0 and o.splitlines()[2].endswith("(no file key: fill ds.json > figma.libraries[].fileKey)") and "react" not in " ".join(tree(d / "cc-nokey")), o
+    assert "- Button (button): No Figma file key" in (d / "cc-nokey/UNMAPPED.md").read_text(encoding="utf-8")
+    # no project and no --stack
+    setup(comps)
+    code, o = go(d / "cc-nostack")
+    assert code == 1 and o.strip() == "ERROR: --stack is needed without a project" and not (d / "cc-nostack").exists(), o
+    # --out that is a file; a catalogue that is not readable: nothing is written
+    (d / "afile").write_text("x")
+    code, o = go(d / "afile", "html")
+    assert code == 1 and o.startswith("ERROR:"), o
+    (pd / "catalog.json").write_text("{not json", encoding="utf-8")
+    code, o = go(d / "cc-bad", "html")
+    assert code == 1 and o.startswith("ERROR:") and not (d / "cc-bad").exists(), o
+    (pd / "catalog.json").write_text(json.dumps({"components": [{"id": "x", "code": "str", "figma": {"node": "1:2"}}]}), encoding="utf-8")
+    code, o = go(d / "cc-bad", "react", "acme-ui")
+    assert code == 1 and o.startswith("ERROR:") and not (d / "cc-bad").exists(), o
+    # SEC-902: a hostile name cannot add a list item, a table row or a column to the Markdown lists
+    evil = "Evil | name\nwith `ticks` and\r- fake item"
+    setup([comp("e1", evil, html=".acme-x", node="1:1", comp_name=evil), comp("e|2\n- x", evil), comp("ok", "Ok", html=".acme-ok", node="2:2", comp_name="Ok")])
+    out5 = d / "cc-evil"
+    code, o = go(out5, "all", "acme-ui")
+    assert code == 0 and len(o.splitlines()) == 3, o
+    um = (out5 / "UNMAPPED.md").read_text(encoding="utf-8")
+    items = [ln for ln in um.splitlines() if ln.startswith("- ")]
+    assert len(items) == 5 and all("\r" not in ln for ln in um.splitlines()), um  # one item per entry, none from the hostile text
+    assert all(re.search(r"\S", ln) for ln in items) and not any(ln.startswith("- fake") for ln in um.splitlines()), um
+    rows = [ln for ln in (out5 / "html/INDEX.md").read_text(encoding="utf-8").splitlines() if ln.startswith("| ") and "---" not in ln]
+    assert len(rows) == 3, rows  # header + 2 rows: the hostile cell added no line
+    assert all(len(re.findall(r"(?<!\\)\|", r)) == 4 for r in rows), rows
+    assert not any("\u0060ticks\u0060" in r.replace("\\\u0060", "") for r in rows), rows
+    for f in out5.rglob("*"):
+        if f.is_file():
+            txt = f.read_text(encoding="utf-8")
+            assert (".figma." + "tsx") not in f.name and ("figma." + "connect") not in txt, f
+    shutil.rmtree(d, ignore_errors=True)
+    # locales: the Vietnamese file has every key of the English one, with the same placeholders
+    en = json.loads((KIT / "locales/en/document.json").read_text(encoding="utf-8"))
+    vi = json.loads((KIT / "locales/vi/document.json").read_text(encoding="utf-8"))
+    assert set(en) == set(vi) and all(k.startswith("document.") for k in en), sorted(set(en) ^ set(vi))
+    assert all(re.findall(r"\{\w+\}", en[k]) == re.findall(r"\{\w+\}", vi[k]) for k in en), "placeholders differ"
+    for k in ("title", "noFigma", "deprecated", "noCode", "noNode", "noFileKey", "duplicate", "next"):
+        assert "document.unmapped." + k in en, k
+    for k in ("title", "component", "node", "snippet"):
+        assert "document.index." + k in en, k
+
+
 def main():
     if "--selftest" in sys.argv:
         selftest()
@@ -893,10 +1146,17 @@ def main():
     p.add_argument("--figma-component"); p.add_argument("--figma-key"); p.add_argument("--figma-node")
     p.add_argument("--use"); p.add_argument("--avoid"); p.add_argument("--a11y")
     p = sub.add_parser("scan"); p.add_argument("--app", required=True)
+    p = sub.add_parser("export-code-connect", help="write Code Connect files (react, vue, html) from catalog.json > figma")
+    p.add_argument("--out", required=True, help="folder to write into (created)")
+    p.add_argument("--stack", help="react, vue, html or all (default: the stack of --app, else of the project)")
+    p.add_argument("--app", help="app whose stack and DS profile are used")
+    p.add_argument("--import-from", help="import specifier of the components (npm package or folder alias); needed for react, "
+                                         "and for vue unless ds.json > components.vue.package is an npm name")
+    p.add_argument("--force", action="store_true", help="replace files that already exist (hand edits are lost)")
     a = ap.parse_args()
     cfg, d = profile(a)
     {"build": cmd_build, "check": cmd_check, "find": cmd_find, "show": cmd_show, "set": cmd_set, "scan": cmd_scan, "patterns": cmd_patterns,
-     "deviations": cmd_deviations}[a.cmd](cfg, d, a)
+     "deviations": cmd_deviations, "export-code-connect": cmd_export}[a.cmd](cfg, d, a)
 
 
 if __name__ == "__main__":
