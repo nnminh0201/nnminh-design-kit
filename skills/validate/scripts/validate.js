@@ -4,7 +4,7 @@
 //   node validate.js --url <file:// or http:// entry> --plan plan.json --out <run dir>
 //                    [--viewports 390,768,1280] [--modes light,dark] [--mode-attr data-mode] [--touch-min 44]
 //                    [--theming '{"brand":"data-brand"}'] [--set-theme '<JS body using key, value>'] [--axe <axe.min.js or folder>]
-//                    [--waive '["#shell"]'] [--parity]
+//                    [--waive '["#shell"]'] [--parity] [--shots-only [--only S01,S02]]
 //   node validate.js --discover --url <served page> [--content-root 'main, #app, [role=main]']
 //
 // --discover: open the page, let its scripts run, and print one JSON line read from the rendered DOM (for validation.py
@@ -13,6 +13,7 @@
 // button of the content root sets, each tried once in a fresh page, never a destructive one), and stable selectors
 // (ids, data-testid, aria-label) of visible elements inside the content root: the first selector of the list that
 // matches (plan / config contentRoot), never the shell around it.
+// --shots-only: only a screenshot of each view (no page checks, focus, axe or flows); --only limits it to those screen ids.
 // --parity: no axe or focus check; every view also records a snapshot (visible text lines, interactive elements by
 // role and name, aria states, the tag and classes of the elements of the content root by role, name and order) and
 // every flow its URL after each step (relative to the entry folder, path only) and
@@ -76,12 +77,21 @@ function args() {
 }
 const A = args();
 if (A.help || !A.url || (!A.discover && (!A.plan || !A.out))) {
-  console.log('usage: node validate.js --url <entry URL> --plan plan.json --out <dir> [--viewports 390,768,1280] [--modes light,dark] [--mode-attr data-mode] [--touch-min 44] [--project <dir>] [--theming <json>] [--set-theme <js>] [--axe <path>] [--waive <json>] [--parity]\n' +
+  console.log('usage: node validate.js --url <entry URL> --plan plan.json --out <dir> [--viewports 390,768,1280] [--modes light,dark] [--mode-attr data-mode] [--touch-min 44] [--project <dir>] [--theming <json>] [--set-theme <js>] [--axe <path>] [--waive <json>] [--parity] [--shots-only [--only S01,S02]]\n' +
     '       node validate.js --discover --url <served page> [--content-root <selector list>]');
   process.exit(A.help ? 0 : 1);
 }
 const plan = A.discover ? {} : JSON.parse(fs.readFileSync(A.plan, 'utf8'));
 const PARITY = !!A.parity;
+// --shots-only: a screenshot of each view and nothing else (no page checks, focus, axe or flows); --only S01,S02 limits it to
+// those screens (an id that is not in the plan stops the run). Used by validation.py snap (before/after shots).
+const SHOTS_ONLY = !!A['shots-only'];
+const ONLY = A.only && A.only !== true ? String(A.only).split(',').map(x => x.trim()).filter(Boolean) : null;
+if (ONLY) {
+  const known = (plan.screens || []).map(x => x.id);
+  const bad = ONLY.find(x => !known.includes(x));
+  if (bad) { console.log('ERROR: screen ' + bad + ' is not in the plan (screens: ' + known.join(', ') + ')'); process.exit(1); }
+}
 // plan.contentRoot: a selector list (the first that matches) or an array of selectors (every region that matches, joined);
 // plan.portals: selectors of parts read wherever they are, inside the root or teleported into body (a Vue menu or popover).
 const ROOT = { root: plan.contentRoot || null, portals: Array.isArray(plan.portals) ? plan.portals.filter(x => typeof x === 'string' && x) : [] };
@@ -658,6 +668,7 @@ async function discover(browser) {
   };
   const screens = plan.screens && plan.screens.length ? plan.screens : [{ id: 'S01', name: 'Entry', route: '' }];
   for (const sc of screens) {
+    if (ONLY && !ONLY.includes(sc.id)) continue;
     await stopIfDown(urlFor(sc.route), 'screen ' + sc.id);
     const raw = [{ name: 'default', prepare: sc.prepare }].concat(sc.states || [], plan.states || []);
     const pool = statePool(raw);
@@ -689,9 +700,10 @@ async function discover(browser) {
             }
             await page.waitForTimeout(150);
             await settle(page);
-            Object.assign(item, await pageChecks(page, vp));
-            if (PARITY) item.snap = await snapshot(page);
+            if (SHOTS_ONLY) { /* the screenshot below is all */ }
+            else if (PARITY) { Object.assign(item, await pageChecks(page, vp)); item.snap = await snapshot(page); }
             else {
+              Object.assign(item, await pageChecks(page, vp));
               if (st.name === 'default' && mode === modes[0]) item.focus = await focusCheck(page);
               // axe on every state of the plan at the widest width; "axe": false on the state or the screen opts out
               if (st.axe !== false && sc.axe !== false && vp === vps[vps.length - 1]) item.axe = await axeCheck(page, sc.axe || plan.axe);
@@ -710,7 +722,7 @@ async function discover(browser) {
       }
     }
   }
-  for (const f of plan.flows || []) {
+  for (const f of SHOTS_ONLY ? [] : plan.flows || []) {
     await stopIfDown(urlFor(f.start || ''), 'flow "' + f.name + '"');
     results.flows.push(await runFlow(browser, f));
   }

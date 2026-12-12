@@ -95,6 +95,14 @@ Every command takes --dir <folder>: plan, runs and baseline there instead of <pa
       Exit code: 0 = fresh and Fail (0); 1 = stale or none; 2 = fresh with Fail. Never opens a browser.
   validation.py baseline --app <id> [--run <run folder>]
       Accept the screenshots of a run (default: the latest) as the new baseline. Only after a human looked.
+  validation.py snap --app <id> --name <change> --tag before|after [--screens S01,S02] [--viewports 1280,390] [--url <entry>] [--force]
+      Screenshots of the screens a change touches (validate.js --shots-only: no checks, no flows, the first DS mode) into
+      <paths.validation>/<app>/changes/<change>/<tag>/ (or <artifacts>/<app>/changes/<change>/<tag>/). The before shots of a name are
+      kept: a second snap --tag before stops unless --force. Never touches the baseline.
+  validation.py changes --app <id> --name <change> [--note S01="what changed"]...
+      Pairs the before and after shots of a change, compares them with the same pixel rule as run, writes diff/ for the shots that
+      changed and before-after.md (template skills/prototype/assets/before-after.md): a table with both images, the share of changed
+      pixels, your note per screen and an empty "Intended?" column for the reviewer; unchanged shots are one line without images.
   validation.py report --app <id> [--run <run folder>] [--waivers <file>] [--compare <run|report.json|none>]
       Rebuild report.md from a run's results.json (for example after changing the threshold).
 
@@ -1130,6 +1138,179 @@ def cmd_baseline(cfg, a):
     print("Baseline: %d screenshot(s) from %s" % (n, run.name))
 
 
+# ---------- before/after shots of a change (prototype step 3b) ----------
+
+CHANGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def change_dirs(cfg, a, name):
+    """(md_dir, img_dir) of one change: <validation>/<app>/changes/<name>, and the same under <artifacts>/<app>/changes/<name> when
+    an artifacts folder is set (--artifacts, validate.artifactsDir); img_dir holds before/, after/ and diff/, md_dir before-after.md."""
+    if not CHANGE_NAME.match(name or ""):
+        die("--name: letters, digits, '.', '_' and '-' only, starting with a letter or digit (for example 2026-12-11-header-search)")
+    md_dir = vdir(cfg, a.app) / "changes" / name
+    art = artifacts_root(cfg, a)
+    return md_dir, (art / a.app / "changes" / name if art else md_dir)
+
+
+def cmd_snap(cfg, a):
+    """Screenshots of the screens a change touches, with validate.js --shots-only: no checks, no flows, first DS mode only."""
+    app = app_cfg(cfg, a.app)
+    md_dir, img_dir = change_dirs(cfg, a, a.name)
+    out = img_dir / a.tag
+    old = list(out.glob("*.png")) if out.is_dir() else []
+    if old and a.tag == "before" and not a.force:
+        die("before shots of %s already exist (%s): the app may be edited by now, so they are kept. Use a new --name, or --force to "
+            "take them again" % (a.name, shown(cfg, out)))
+    plan = vdir(cfg, a.app) / "plan.json"
+    url = entry_url(cfg, a, app, json.loads(plan.read_text(encoding="utf-8")) if plan.is_file() else None)
+    if not plan.is_file():
+        plan.parent.mkdir(parents=True, exist_ok=True)
+        plan.write_text(json.dumps({"screens": [{"id": "S01", "name": "Entry", "route": ""}], "flows": []}, indent=2) + "\n", encoding="utf-8")
+        print("NOTE: no plan.json yet: shots of the entry page only. Run init and keep the screens of this change.")
+    attr, modes, theming = mode_setup(cfg)
+    tmp = md_dir / ".snap-tmp"   # shots land here first: a failed run never costs the shots already kept
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    cmd = ["node", str(HERE / "validate.js"), "--url", url, "--plan", str(plan), "--out", str(tmp), "--shots", str(tmp / "shots"),
+           "--viewports", a.viewports, "--modes", modes[0], "--mode-attr", attr, "--project", cfg["_root"],
+           "--theming", json.dumps(theming), "--shots-only"]
+    if a.screens:
+        cmd += ["--only", a.screens]
+    st = (cfg.get("validate") or {}).get("setTheme")
+    if st:
+        cmd += ["--set-theme", st]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode != 0:
+        shutil.rmtree(tmp, ignore_errors=True)
+        sys.stdout.write(p.stdout + p.stderr[-2000:])
+        die("browser run failed")
+    try:
+        failed = [it for it in json.loads((tmp / "results.json").read_text(encoding="utf-8")).get("items", []) if it.get("fatal")]
+    except (OSError, ValueError):
+        failed = []
+    for f in old:
+        f.unlink()
+    out.mkdir(parents=True, exist_ok=True)
+    for f in (tmp / "shots").glob("*.png"):
+        shutil.move(str(f), str(out / f.name))
+    shutil.rmtree(tmp, ignore_errors=True)
+    n = len(list(out.glob("*.png")))
+    print("%d shot(s) → %s" % (n, shown(cfg, out)))
+    if failed:   # a view with no shot would vanish from before-after.md, or read as "Removed": say it now
+        die("%d view(s) have no shot (the others are kept): %s" % (len(failed), "; ".join(
+            "%s %s %s: %s" % (it["screen"], it["state"], it["vp"], it["fatal"]) for it in failed[:3])))
+    if a.tag == "after":
+        print("Next: validation.py changes --app %s --name %s [--note S01=\"what changed\"]" % (a.app, a.name))
+
+
+SHOT_FILE = re.compile(r"^(.+)__(.+)__(\d+)__(.+)\.png$")   # <screen>__<state>__<width>__<mode>.png, as validate.js names them
+PLACEHOLDER = re.compile(r"\{\{\s*(t\.)?([A-Za-z0-9_.]+)\s*\}\}")
+TEMPLATE = KIT / "skills" / "prototype" / "assets" / "before-after.md"
+
+
+def pair_shots(before, after):
+    """One dict per PNG name found in the before or the after folder (either may be missing), sorted by name: file, screen,
+    state, vp (int), mode and side: "both", "before" (only there) or "after"."""
+    sides = {}
+    for side, folder in (("before", before), ("after", after)):
+        for f in (sorted(Path(folder).glob("*.png")) if Path(folder).is_dir() else []):
+            sides.setdefault(f.name, set()).add(side)
+    out = []
+    for name in sorted(sides):
+        m = SHOT_FILE.match(name)
+        parts = dict(screen=m.group(1), state=m.group(2), vp=int(m.group(3)), mode=m.group(4)) if m else dict(screen=name[:-4], state="", vp=0, mode="")
+        out.append(dict(parts, file=name, side="both" if len(sides[name]) == 2 else next(iter(sides[name]))))
+    return out
+
+
+def render_template(text, values, tr):
+    """{{t.<key>}} becomes tr(key); {{<name>}} becomes values[name]. A placeholder with no value raises ValueError(placeholder)."""
+    def sub(m):
+        if m.group(1):
+            return tr(m.group(2))
+        if m.group(2) not in values:
+            raise ValueError(m.group(0))
+        return str(values[m.group(2)])
+    return PLACEHOLDER.sub(sub, text)
+
+
+def _cell(text):
+    return str(text).replace("|", "\\|").replace("\n", " ").strip()
+
+
+def cmd_changes(cfg, a):
+    """before/after Markdown of one change: pair the shots, compare them with diff(), fill the template."""
+    md_dir, img_dir = change_dirs(cfg, a, a.name)
+    bdir, adir, ddir = img_dir / "before", img_dir / "after", img_dir / "diff"
+    for side, folder in (("before", bdir), ("after", adir)):
+        if not (folder.is_dir() and any(folder.glob("*.png"))):
+            die("no %s shots at %s (run snap --tag %s first)" % (side, shown(cfg, folder), side))
+    pairs = pair_shots(bdir, adir)
+    screens = sorted({p["screen"] for p in pairs})
+    notes = {}
+    for n in a.note or []:
+        sid, sep, text = n.partition("=")
+        key = re.sub(r"[^a-z0-9]+", "-", sid.lower()).strip("-")
+        if not sep or not text.strip():
+            die('--note takes <screen id>="what changed" (got %r)' % n)
+        if key not in screens:
+            die("--note %s: no such screen in the shots (screens: %s)" % (sid, ", ".join(screens)))
+        notes[key] = text
+    tr = lambda key, **kw: t(cfg, "prototype." + key, **kw)
+    plan_file = vdir(cfg, a.app) / "plan.json"   # plan.threshold / plan.minPixels count here as in run
+    th, min_px = pixel_limits(cfg, a, json.loads(plan_file.read_text(encoding="utf-8")) if plan_file.is_file() else None)
+    ddir.mkdir(parents=True, exist_ok=True)
+    for old in ddir.glob("*.png"):
+        old.unlink()
+    def rel(folder, name):
+        """Link target of an image, relative to the Markdown. A space or bracket needs <...> in Markdown; another drive on Windows
+        has no relative path, so a file:// link."""
+        try:
+            r = os.path.relpath(folder / name, md_dir).replace(os.sep, "/")
+        except ValueError:
+            return (folder / name).resolve().as_uri()
+        return "<%s>" % r if re.search(r"[\s()]", r) else r
+    rows, unchanged, new = [], [], 0
+    for p in pairs:
+        where = "%s · %s · %s" % (p["screen"], p["state"], p["vp"])
+        res = diff(bdir / p["file"], adir / p["file"], ddir / p["file"], th, min_px) if p["side"] == "both" else None
+        if res and res["status"] == "same":
+            unchanged.append(where)
+            continue
+        if p["side"] == "after":
+            before_c, after_c, amount = "—", "![](%s)" % rel(adir, p["file"]), tr("new")
+        elif p["side"] == "before":
+            before_c, after_c, amount = "![](%s)" % rel(bdir, p["file"]), "—", tr("removed")
+        else:
+            before_c, after_c = "![](%s)" % rel(bdir, p["file"]), "![](%s)" % rel(adir, p["file"])
+            if res["status"] == "skipped":
+                amount = tr("noPillow")
+            elif res.get("pct") is None:
+                amount = tr("sizeChange", why=res.get("why", ""))
+            else:
+                amount = "%s %% (%d px)" % (res["pct"], res["px"])
+                if res.get("diff"):
+                    amount += " · [diff](%s)" % rel(ddir, p["file"])
+        new += p["side"] != "both"
+        rows.append("| %s | %s | %s | %s | %s | |" % (_cell(where), before_c, after_c, _cell(amount), _cell(notes.pop(p["screen"], ""))))
+    head = ["| %s | %s | %s | %s | %s | %s |" % (tr("screen"), tr("before"), tr("after"), tr("changed"), tr("what"), tr("intended")),
+            "|---|---|---|---|---|---|"]
+    try:
+        ds = kitconf.version_label(cfg)
+    except (KeyError, TypeError):
+        ds = ""
+    widths = ", ".join(str(v) for v in sorted({p["vp"] for p in pairs}, reverse=True))
+    values = {"title": tr("title", name=a.name), "meta": tr("meta", date=dt.date.today().isoformat(), ds=ds, widths=widths),
+              "changed_table": "\n".join(head + rows) if rows else tr("nothing"),
+              "unchanged_list": ", ".join(unchanged) if unchanged else tr("none")}
+    md_dir.mkdir(parents=True, exist_ok=True)
+    out = md_dir / "before-after.md"
+    out.write_text(render_template(TEMPLATE.read_text(encoding="utf-8"), values, tr).rstrip() + "\n", encoding="utf-8")
+    print("%d changed · %d unchanged · %d new or removed" % (len(rows) - new, len(unchanged), new))
+    print("Report: %s" % shown(cfg, out))
+
+
 # ---------- parity: the same plan on two builds ----------
 
 def _short(v, n=300):
@@ -1725,6 +1906,126 @@ def selftest():
         assert code == 1 and "partial run: rule checks skipped" in out, (code, out)
         (rd / "report.json").write_text(json.dumps({"fail": [], "review": [], "skipped": []}), encoding="utf-8")
         assert status()[0] == 1 and "no fingerprint" in status()[1]
+    # change_dirs: where the before/after shots and the Markdown go
+    ccfg = {"_root": str(d), "paths": {"validation": "docs/validation"}}
+    ns0 = argparse.Namespace(app="a", artifacts=None)
+    md_dir, img_dir = change_dirs(ccfg, ns0, "2026-01-01-hdr")
+    assert md_dir == d / "docs/validation/a/changes/2026-01-01-hdr" and img_dir == md_dir, (md_dir, img_dir)
+    md_dir, img_dir = change_dirs(ccfg, argparse.Namespace(app="a", artifacts=str(d / "art")), "2026-01-01-hdr")
+    assert md_dir == d / "docs/validation/a/changes/2026-01-01-hdr" and img_dir == (d / "art").resolve() / "a/changes/2026-01-01-hdr", img_dir
+    for bad in ("", "../x", "a/b", ".hidden"):
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                change_dirs(ccfg, ns0, bad)
+        except SystemExit:
+            continue
+        raise AssertionError("change_dirs accepted %r" % bad)
+    # pair_shots, render_template, cmd_changes (before/after Markdown)
+    bd, ad = d / "pairs/before", d / "pairs/after"
+    bd.mkdir(parents=True)
+    ad.mkdir()
+    for n in ("s01__default__1280__light.png", "s01__default__390__light.png", "s02__default__1280__light.png"):
+        (bd / n).write_bytes(b"x")
+    for n in ("s01__default__1280__light.png", "s01__default__390__light.png", "s03__default__1280__light.png"):
+        (ad / n).write_bytes(b"x")
+    pr = pair_shots(bd, ad)
+    assert [(x["file"][:3], x["vp"], x["side"]) for x in pr] == [("s01", 1280, "both"), ("s01", 390, "both"), ("s02", 1280, "before"),
+                                                                 ("s03", 1280, "after")], pr
+    assert pr[0]["screen"] == "s01" and pr[0]["state"] == "default" and pr[0]["mode"] == "light", pr[0]
+    assert pair_shots(d / "nope", d / "nope2") == []
+    assert render_template("a {{x}} {{t.k}}", {"x": "1"}, lambda k: "T" + k) == "a 1 Tk"
+    try:
+        render_template("{{nope}}", {}, lambda k: k)
+        raise AssertionError("render_template accepted an unknown placeholder")
+    except ValueError as e:
+        assert "nope" in str(e)
+    en = json.loads((KIT / "locales/en/prototype.json").read_text(encoding="utf-8"))
+    vi = json.loads((KIT / "locales/vi/prototype.json").read_text(encoding="utf-8"))
+    assert en.keys() == vi.keys() and all(k.startswith("prototype.") for k in en), sorted(set(en) ^ set(vi))
+
+    def changes(name, notes=(), artifacts=None):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cmd_changes(ccfg2, argparse.Namespace(app="a", name=name, note=list(notes), threshold=None, min_pixels=None, artifacts=artifacts))
+        return buf.getvalue()
+
+    ccfg2 = dict(ccfg, language="en", _ds={"label": "Acme", "version": "1.0.0", "version_label": {"text": "{label} {version}"}})
+    base = d / "docs/validation/a/changes/n1"
+    for side in ("before", "after"):
+        (base / side).mkdir(parents=True)
+    try:
+        changes("n1")
+        raise AssertionError("changes ran without shots")
+    except SystemExit:
+        assert not (base / "before-after.md").exists()
+    real_diff = diff
+    try:
+        from PIL import Image
+    except ImportError:
+        Image = None
+    if Image:
+        def png(path, size=(100, 100), block=False):
+            im = Image.new("RGB", size, (255, 255, 255))
+            if block:
+                im.paste((255, 0, 80), (0, 0, 40, 40))
+            im.save(path)
+        png(base / "before/s01__default__1280__light.png")
+        png(base / "after/s01__default__1280__light.png", block=True)
+        png(base / "before/s01__default__390__light.png")
+        png(base / "after/s01__default__390__light.png")
+        png(base / "after/s02__default__1280__light.png")
+        png(base / "before/s03__default__1280__light.png")
+        png(base / "after/s03__default__1280__light.png", size=(120, 100))
+        out = changes("n1", ["S01=Heading moved"])
+        md = (base / "before-after.md").read_text(encoding="utf-8")
+        assert len(out.strip().splitlines()) <= 2 and "Report:" in out and out.startswith("2 changed · 1 unchanged · 1 new or removed"), out
+        assert "Acme 1.0.0" in md and "Heading moved" in md and "![](before/s01__default__1280__light.png)" in md and "![](after/s01__default__1280__light.png)" in md, md
+        assert "s01 · default · 390" in md.split("## ")[-1] and "![](before/s01__default__390__light.png)" not in md, md
+        assert "s02" in md and "New" in md and "100x100 → 120x100" in md, md
+        assert (base / "diff/s01__default__1280__light.png").is_file()
+        try:
+            changes("n1", ["S77=x"])
+            raise AssertionError("a note for an unknown screen was accepted")
+        except SystemExit:
+            pass
+        # an artifacts folder: the links still resolve from the Markdown's folder
+        art = d / "My Shots"
+        abase = art / "a/changes/n2"
+        for side, blk in (("before", False), ("after", True)):
+            (abase / side).mkdir(parents=True)
+            png(abase / side / "s01__default__1280__light.png", block=blk)
+        changes("n2", artifacts=str(art))
+        md2 = (d / "docs/validation/a/changes/n2/before-after.md").read_text(encoding="utf-8")
+        m2 = re.search(r"!\[\]\((<[^>]+>|[^)\s]+)\)", md2)   # a bare space is not a link target in Markdown: it needs <...>
+        assert m2, md2
+        link = m2.group(1).strip("<>")
+        assert (d / "docs/validation/a/changes/n2" / link).resolve().is_file(), link
+        # a path that cannot be made relative (another drive on Windows): a file:// link, no traceback
+        real_rel = os.path.relpath
+        os.path.relpath = lambda *a_, **k: (_ for _ in ()).throw(ValueError("path is on mount 'C:', start on mount 'D:'"))
+        try:
+            changes("n2", artifacts=str(art))
+        finally:
+            os.path.relpath = real_rel
+        assert "![](<file://" in (d / "docs/validation/a/changes/n2/before-after.md").read_text(encoding="utf-8") or "![](file://" in (d / "docs/validation/a/changes/n2/before-after.md").read_text(encoding="utf-8")
+        # plan.json minPixels / threshold apply, as in run: a 1600 px change under minPixels 100000 and threshold 100 is "same"
+        (d / "docs/validation/a/plan.json").write_text(json.dumps({"minPixels": 100000, "threshold": 100}), encoding="utf-8")
+        for side, blk in (("before", False), ("after", True)):
+            (d / "docs/validation/a/changes/n4" / side).mkdir(parents=True)
+            png(d / "docs/validation/a/changes/n4" / side / "s01__default__1280__light.png", block=blk)
+        out4 = changes("n4")
+        assert out4.startswith("0 changed · 1 unchanged"), out4
+        (d / "docs/validation/a/plan.json").unlink()
+    # Pillow missing: the file is still written, with n/a instead of a percentage
+    globals()["diff"] = lambda *a_, **k: {"status": "skipped", "why": "Pillow not installed"}
+    try:
+        for side in ("before", "after"):
+            (d / "docs/validation/a/changes/n3" / side).mkdir(parents=True)
+            (d / "docs/validation/a/changes/n3" / side / "s01__default__1280__light.png").write_bytes(b"x")
+        changes("n3")
+        assert "n/a" in (d / "docs/validation/a/changes/n3/before-after.md").read_text(encoding="utf-8")
+    finally:
+        globals()["diff"] = real_diff
     print("validation.py selftest OK")
 
 
@@ -1770,13 +2071,27 @@ def main():
     p.add_argument("--app", required=True)
     p.add_argument("--waivers", help="waivers file used by the run (default <dir>/waivers.json)")
     p = sub.add_parser("baseline", help="accept a run's screenshots as baseline"); p.add_argument("--app", required=True); p.add_argument("--run")
+    p = sub.add_parser("snap", help="shots of the screens a change touches, before or after it (prototype step 3b)")
+    p.add_argument("--app", required=True)
+    p.add_argument("--name", required=True, help="name of the change, e.g. 2026-12-11-header-search (the folder under changes/)")
+    p.add_argument("--tag", required=True, choices=("before", "after"))
+    p.add_argument("--screens", help="comma list of plan screen ids (default: every screen of the plan)")
+    p.add_argument("--viewports", default="1280,390")
+    p.add_argument("--url", help="entry URL (default: plan url, else the app entry)")
+    p.add_argument("--force", action="store_true", help="take the before shots again (they are kept otherwise)")
+    p = sub.add_parser("changes", help="before/after Markdown of a change, from its snap shots")
+    p.add_argument("--app", required=True)
+    p.add_argument("--name", required=True, help="the --name given to snap")
+    p.add_argument("--note", action="append", help='what changed on one screen: S01="Search moved to the header" (repeatable)')
+    p.add_argument("--threshold", type=float, help="percent of pixels (default plan, validate.threshold, 0.5)")
+    p.add_argument("--min-pixels", type=int, help="changed pixels that count as a change (default 100)")
     p = sub.add_parser("report", help="rebuild the report of a run")
     p.add_argument("--app", required=True); p.add_argument("--run"); p.add_argument("--threshold", type=float)
     p.add_argument("--min-pixels", type=int)
     for sp in sub.choices.values():
         sp.add_argument("--dir", help="folder for the plan, runs and baseline (default <paths.validation>/<app>; parity: the report "
                                       "folder, default <paths.validation>/<app>/parity)")
-    for k in ("run", "parity"):
+    for k in ("run", "parity", "snap", "changes"):
         sub.choices[k].add_argument("--artifacts", help="folder for screenshots and diffs outside the repository (default "
                                                         "kit.config.json > validate.artifactsDir, else inside the validation folder)")
     for k in ("run", "report"):
@@ -1796,7 +2111,7 @@ def main():
     else:
         cfg = load(app=a.app)  # the app's own DS profile (apps[].ds): theming attributes, touch targets
     {"init": cmd_init, "run": cmd_run, "baseline": cmd_baseline, "report": cmd_report, "parity": cmd_parity,
-     "status": cmd_status}[a.cmd](cfg, a)
+     "status": cmd_status, "snap": cmd_snap, "changes": cmd_changes}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":

@@ -184,6 +184,17 @@ def main():
     check(sf.read_bytes() == before and "ERROR" in out, "kickoff: claude_settings.py refuses max, file unchanged", out)
     ks = (S / "kickoff/SKILL.md").read_text(encoding="utf-8")
     check("claude_settings.py" in ks and "keeps Claude's default" in ks, "kickoff SKILL.md has the effort step")
+    ps = (S / "prototype/SKILL.md").read_text(encoding="utf-8")
+    vs = (S / "validate/SKILL.md").read_text(encoding="utf-8")
+    check("## Step 3b" in ps and "$V snap" in ps and "$V changes" in ps and "before-after.md" in ps,
+          "prototype SKILL.md: step 3b (before shots), the after shots and the changes file")
+    check("$V snap" in vs and "$V changes" in vs, "validate SKILL.md names snap and changes")
+    check("every state of the listed screens" in ps and "own `viewports`" in ps and "every state of the listed screens" in vs,
+          "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
+    mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
+    vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
+    check(vers == ["0.19.0"] * 3 and "## 0.19.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.19.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     shutil.rmtree(d / ".claude")
 
     # wave status file and the next step (waves.py, kitconf.py next, brief.skip)
@@ -950,6 +961,59 @@ def main():
                   "validate status: a changed file of the app makes the report stale, and names the file", out)
             fpj = json.loads((sorted(vd.glob("2*/"))[-1] / "report.json").read_text())["fingerprint"]
             check(fpj["files"] and fpj["params"]["rules"] is True and fpj["kit"], "validate run: report.json carries the fingerprint", json.dumps(fpj)[:600])
+            # validate.js --shots-only --only: shots of the listed screens, no checks, no flows (before/after shots)
+            so = d / "shots-only"
+            write(so / "plan.json", json.dumps({"screens": [{"id": "S01", "route": ""}, {"id": "S02", "route": ""}],
+                                                "flows": [{"name": "f", "steps": [{"expectVisible": "#open"}]}]}))
+            VJ = ["node", S / "validate/scripts/validate.js", "--url", base2 + "index.html", "--plan", so / "plan.json",
+                  "--out", so / "out", "--viewports", "390", "--shots-only"]
+            out = run(VJ + ["--only", "S01"], d)
+            sres = json.loads((so / "out/results.json").read_text())
+            it0 = sres["items"][0] if sres["items"] else {}
+            check(len(sres["items"]) == 1 and it0.get("screen") == "S01" and (so / "out/shots" / it0.get("shot", "none")).is_file()
+                  and "axe" not in it0 and "focus" not in it0 and not sres["flows"],
+                  "validate.js --shots-only --only: one screen, a shot, no axe, no focus check, no flows", json.dumps(sres)[:1500])
+            out = run(VJ + ["--only", "S99"], d, expect=1)
+            check("ERROR" in out and "S99" in out, "validate.js --only: an id that is not in the plan stops with an ERROR line", out)
+            # validation.py snap: before/after shots of the screens a change touches (prototype step 3b)
+            chg = d / "chg"
+            write(chg / "plan.json", json.dumps({"screens": [{"id": "S01", "route": ""}, {"id": "S02", "route": "settings/index.html"}]}))
+            SN = [PY, S / "validate/scripts/validation.py", "snap", "--app", "acme-web", "--dir", chg, "--name", "2026-12-11-t", "--viewports", "390,1280"]
+            out = run(SN + ["--tag", "before"], d)
+            bshots = sorted((chg / "changes/2026-12-11-t/before").glob("*.png"))
+            check(len(bshots) == 4 and len(out.strip().splitlines()) <= 2, "validation.py snap --tag before: one shot per screen and width, two lines at most", out)
+            out = run(SN + ["--tag", "before"], d, expect=1)
+            check(out.startswith("ERROR:") and "already exist" in out, "validation.py snap: a second before snap stops, the first shots are kept", out)
+            out = run(SN + ["--tag", "before", "--force"], d)
+            check(len(list((chg / "changes/2026-12-11-t/before").glob("*.png"))) == 4, "validation.py snap --force: before shots taken again", out)
+            out = run(SN + ["--tag", "before", "--screens", "S99", "--force"], d, expect=1)
+            check("S99" in out and "ERROR" in out, "validation.py snap --screens: an id that is not in the plan stops with an ERROR line", out)
+            check(len(list((chg / "changes/2026-12-11-t/before").glob("*.png"))) == 4,
+                  "validation.py snap --force: a failed run keeps the before shots it had", out)
+            # changes: edit the page, take the after shots, write before-after.md
+            home = d / "apps/acme-web/index.html"
+            home_txt = home.read_text()
+            home.write_text(home_txt.replace("<body>", "<body><p style=\"background:#f08;color:#fff;padding:40px\">New banner</p>", 1))
+            try:
+                run(SN + ["--tag", "after"], d)
+                out = run([PY, S / "validate/scripts/validation.py", "changes", "--app", "acme-web", "--dir", chg, "--name", "2026-12-11-t",
+                           "--note", "S01=Banner added"], d)
+            finally:
+                home.write_text(home_txt)
+            cmd_md = chg / "changes/2026-12-11-t/before-after.md"
+            md = cmd_md.read_text()
+            link = re.search(r"!\[\]\(([^)]+)\)", md)
+            check(cmd_md.is_file() and "Banner added" in md and link and (cmd_md.parent / link.group(1)).is_file()
+                  and len(out.strip().splitlines()) <= 2 and "Report:" in out,
+                  "validation.py changes: before-after.md with the note, resolving image links, two lines of output", md[:1500] + out)
+            # a view that fails (a step that cannot run) is reported, never dropped silently; the other shots are kept
+            write(chg / "plan.json", json.dumps({"screens": [{"id": "S01", "route": ""},
+                                                             {"id": "S03", "route": "", "steps": [{"click": "#no-such-control", "timeout": 300}]}]}))
+            out = run([PY, S / "validate/scripts/validation.py", "snap", "--app", "acme-web", "--dir", chg, "--name", "2026-12-11-bad",
+                       "--viewports", "1280", "--tag", "before"], d, expect=1)
+            check(out.count("ERROR:") == 1 and "S03 default 1280: step 1" in out
+                  and len(list((chg / "changes/2026-12-11-bad/before").glob("*.png"))) == 1,
+                  "validation.py snap: a view with no shot is named in one ERROR line; the shots that worked are kept", out)
         finally:
             srv2.shutdown()
 

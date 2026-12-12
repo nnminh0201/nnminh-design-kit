@@ -62,7 +62,7 @@ Call a skill as `/kit:<skill>`. Claude also picks the right skill from a plain r
 | `context` | Keeps product memory: overview, personas, UX principles, business rules, decision log, rules registry, and DESIGN.md, the design intent agents read before building. |
 | `define` | Splits requirements into units, questions for PM or BA, waves and a traceability matrix. To port an existing page, `extract_rules.py` drafts a parity checklist. |
 | `explore` | Builds two to four design directions with the DS and records the chosen one. |
-| `prototype` | Builds screens and flows with the DS. Asks before any new component or page. A ported page ends with a parity check. |
+| `prototype` | Builds screens and flows with the DS. Asks before any new component or page. Editing an existing screen: takes before and after shots and writes a `before-after.md` for the reviewer. A ported page ends with a parity check. |
 | `validate` | Checks a prototype in the browser: errors, overflow, accessibility, focus, touch targets, states, flows, visual changes. Named states cover brand themes and 200% text. Known findings can be waived with a reason, and each finding is marked new or carried over. `validation.py status` says whether the last report is still current, so other skills do not run the checks again. |
 | `annotate` | Writes a Markdown spec per unit, with captures, pins, token-level style notes and flows. |
 | `wireflow` | Puts a flow board on Figma and updates an existing board in place, so shared links keep working. |
