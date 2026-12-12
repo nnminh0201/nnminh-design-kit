@@ -2,23 +2,31 @@
 """Design explorations: two to four directions for one design question, a comparison page and the decision.
 
 Commands:
-  explore.py init <slug> --title "..." [--question "..."] [--directions 3] [--app acme-web]
+  explore.py init <slug> --title "..." [--question "..."] [--directions 3] [--app acme-web] [--axes density,layout,motion]
       Create <paths.explorations>/<slug>/: brief.md, directions.json and one HTML page per direction
       (a/index.html, b/index.html, ...) with the DS CSS embedded, theming defaults on <html>, the
       version label and an "exploration" banner. Never overwrites: an existing folder is an error.
+      --axes (any subset): named axes of difference on top of the structural difference. Values come
+      from the DS only: density = ds.json > theming.density.values, layout = page pattern ids of the
+      catalogue, motion = duration tokens under tokens.roles.duration. A density or motion axis the DS
+      offers no values for is an error.
   explore.py check <slug>
       Validate the exploration: every direction page exists, embeds the DS markers and the version meta,
       has no raw hex/rgb colours outside the DS block; directions.json has a name, summary, pros, cons
-      and effort for every direction; statuses agree with the decision. Exit 1 on error.
+      and effort for every direction; statuses agree with the decision; every chosen axis has a value
+      the DS offers (a layout outside the catalogue patterns is a WARN). Exit 1 on error.
   explore.py compare <slug>
       Write compare.html: the directions side by side (or one at a time) in a phone, tablet or desktop
-      frame, with summary, pros, cons, risks and DS fit under each. Opens from the folder (file://).
+      frame, with summary, pros, cons, risks and DS fit under each (and "axis: value" when the exploration
+      has axes). Opens from the folder (file://).
   explore.py choose <slug> <id> --reason "..." [--by "name"] [--merge "b: keep the filter bar" ...]
       Record the human decision: the chosen direction becomes "chosen", the others "rejected" (or keep
       "merged" parts with --merge), write decision.md and refresh compare.html. Run only after the user
       picked a direction; the skill never chooses.
   explore.py list
       List explorations with their status and chosen direction.
+  explore.py --selftest
+      Run the built-in tests.
 
 Never commits, pushes, publishes or sends anything.
 """
@@ -32,7 +40,7 @@ from pathlib import Path
 
 KIT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(KIT / "scripts"))
-from kitconf import load, t, for_app  # noqa: E402
+from kitconf import load, t, for_app, css_tokens  # noqa: E402
 from dshtml import ds_css, wrap_css, html_attrs, version_meta  # noqa: E402
 
 LETTERS = "abcd"
@@ -40,6 +48,7 @@ STATUSES = ("draft", "chosen", "rejected", "merged")
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 RAW_COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(")
 E = html.escape
+AXES = ("density", "layout", "motion")
 
 
 def die(msg):
@@ -66,6 +75,82 @@ def write_json(d, data):
 
 def today():
     return dt.date.today().isoformat()
+
+
+# ---------- axes of difference ----------
+
+def ds_pattern_ids(cfg):
+    """Page pattern ids of the DS catalogue: catalog.json > patterns, else catalog.md '## Patterns' and ds.json > patterns."""
+    ds, dd = cfg.get("_ds"), cfg.get("_ds_dir")
+    if not ds or not dd:
+        return []
+    sys.path.insert(0, str(KIT / "skills" / "document" / "scripts"))
+    import catalog  # noqa: E402
+    pats = None
+    cj = Path(dd) / (ds.get("catalog_json") or "catalog.json")
+    if cj.is_file():
+        try:
+            pats = json.loads(cj.read_text(encoding="utf-8")).get("patterns")
+        except (OSError, ValueError, AttributeError):
+            pats = None
+    if pats is None:
+        md = Path(dd) / (ds.get("catalog") or "catalog.md")
+        pats = catalog.all_patterns(ds, md.read_text(encoding="utf-8") if md.is_file() else "")
+    return [p["id"] for p in pats if isinstance(p, dict) and p.get("id")]
+
+
+def axis_options(cfg):
+    """{axis: [values the DS offers]}: density = ds.json > theming.density.values, layout = catalogue page pattern ids,
+    motion = names of the duration tokens (tokens.roles.duration prefix) defined in the DS CSS bundle."""
+    ds = cfg.get("_ds") or {}
+    dens = ((ds.get("theming") or {}).get("density") or {})
+    prefix = ((ds.get("tokens") or {}).get("roles") or {}).get("duration")
+    motion = sorted(n for n in css_tokens(cfg) if n.startswith(prefix)) if prefix else []
+    return {"density": [str(v) for v in (dens.get("values") or []) if str(v).strip()] if isinstance(dens, dict) else [],
+            "layout": ds_pattern_ids(cfg), "motion": motion}
+
+
+AXIS_SOURCE = {"density": "ds.json > theming.density.values", "layout": "catalogue page patterns",
+               "motion": "tokens.roles.duration"}
+
+
+def axis_errors(options, axes, direction):
+    """ERROR messages for the axis values of one direction: an axis outside density/layout/motion, an empty value,
+    a density or motion axis the DS offers no values for, a density or motion value the DS does not offer.
+    A layout value outside the catalogue patterns is not an error (check_errors warns about it)."""
+    i = direction.get("id", "?")
+    vals = direction.get("axes") if isinstance(direction.get("axes"), dict) else {}
+    errs = []
+    for ax in axes:
+        if ax not in AXES:
+            errs.append("direction %s: unknown axis %r (axes: %s)" % (i, ax, ", ".join(AXES)))
+            continue
+        opts = options.get(ax) or []
+        if ax in ("density", "motion") and not opts:
+            errs.append("direction %s: axis %s has no DS values (%s is empty or missing); drop the axis" % (i, ax, AXIS_SOURCE[ax]))
+            continue
+        v = str(vals.get(ax) or "").strip()
+        if not v:
+            errs.append("direction %s: axis %s is empty (choose from: %s)" % (i, ax, ", ".join(opts) or "a page pattern"))
+        elif ax in ("density", "motion") and v not in opts:
+            what = "a DS value" if ax == "density" else "a DS duration token"
+            errs.append("direction %s: %s %r is not %s (%s: %s)" % (i, ax, v, what, AXIS_SOURCE[ax], ", ".join(opts)))
+    return errs
+
+
+def parse_axes(text):
+    """--axes "density,layout" -> ["density", "layout"] (order kept, duplicates dropped); an unknown axis stops."""
+    out = []
+    for ax in (x.strip().lower() for x in (text or "").split(",")):
+        if not ax:
+            continue
+        if ax not in AXES:
+            die("unknown axis %r in --axes (choose from %s)" % (ax, ", ".join(AXES)))
+        if ax not in out:
+            out.append(ax)
+    if not out:
+        die("--axes is empty (choose from %s)" % ", ".join(AXES))
+    return out
 
 
 # ---------- init ----------
@@ -111,9 +196,15 @@ def cmd_init(cfg, a):
     n = a.directions
     if not 2 <= n <= 4:
         die("--directions must be 2, 3 or 4")
+    axes = parse_axes(a.axes) if getattr(a, "axes", None) is not None else []
     css = ds_css(cfg)
     if not css:
         die("no DS CSS bundle found (ds.json > css.bundle). Link a DS profile first (kickoff or adopt).")
+    if axes:
+        opts = axis_options(cfg)
+        for ax in axes:
+            if ax in ("density", "motion") and not opts[ax]:
+                die("the DS offers no %s values (%s is empty or missing): leave %s out of --axes" % (ax, AXIS_SOURCE[ax], ax))
     d.mkdir(parents=True)
     data = {
         "slug": a.slug, "title": a.title, "question": a.question or "", "app": a.app or "",
@@ -122,12 +213,17 @@ def cmd_init(cfg, a):
                         "dsFit": {"available": [], "missing": []}, "effort": "", "status": "draft"} for i in range(n)],
         "decision": None,
     }
+    if axes:
+        data = dict(list(data.items())[:6] + [("axes", axes)] + list(data.items())[6:])
+        for x in data["directions"]:
+            x["axes"] = {ax: "" for ax in axes}
     write_json(d, data)
     for i in range(n):
         (d / LETTERS[i]).mkdir()
         (d / LETTERS[i] / "index.html").write_text(direction_page(cfg, a.title, LETTERS[i], css), encoding="utf-8")
+    axes_line = t(cfg, "explore.briefAxes", axes=", ".join(t(cfg, "explore.axis." + ax) for ax in axes)) if axes else ""
     (d / "brief.md").write_text(t(cfg, "explore.briefTemplate", title=a.title, question=a.question or "…",
-                                  date=today(), app=a.app or "…"), encoding="utf-8")
+                                  date=today(), app=a.app or "…", axes=axes_line), encoding="utf-8")
     print("Created %s with %d directions: %s" % (d.relative_to(cfg["_root"]), n, ", ".join(LETTERS[:n])))
     print("Next: fill brief.md and directions.json, build each direction page, then check, compare, and ask the user to choose.")
 
@@ -177,6 +273,18 @@ def check_errors(cfg, d, data):
         body = re.sub(r"<!--.*?-->", "", text.split("<main", 1)[-1].split("</main>", 1)[0], flags=re.S)
         if not re.search(r"<[a-z]", body.split(">", 1)[-1]):
             warns.append("direction %s: <main> is still empty" % i)
+    axes = data.get("axes")
+    if axes is not None:
+        if not isinstance(axes, list):
+            errs.append("axes must be a list of axis names (%s)" % ", ".join(AXES))
+        elif axes:
+            opts = axis_options(cfg)
+            for x in data.get("directions", []):
+                errs.extend(axis_errors(opts, axes, x))
+                v = str(((x.get("axes") if isinstance(x.get("axes"), dict) else {}) or {}).get("layout") or "").strip()
+                if "layout" in axes and v and v not in opts["layout"]:
+                    warns.append("direction %s: layout %r is not a page pattern of the DS catalogue (%s)"
+                                 % (x.get("id", "?"), v, ", ".join(opts["layout"]) or "none listed"))
     dec = data.get("decision")
     chosen = [x["id"] for x in data.get("directions", []) if x.get("status") == "chosen"]
     if dec:
@@ -207,6 +315,16 @@ def ul(items):
     return "<ul>%s</ul>" % "".join("<li>%s</li>" % E(str(i)) for i in items) if items else '<p class="none">—</p>'
 
 
+def axes_block(cfg, data, x):
+    """'axis: value' lines of one direction for compare.html, "" when the exploration has no axes."""
+    axes = [ax for ax in data.get("axes") or [] if ax in AXES] if isinstance(data.get("axes"), list) else []
+    if not axes:
+        return ""
+    vals = x.get("axes") if isinstance(x.get("axes"), dict) else {}
+    lines = "".join("<p>%s: %s</p>" % (E(t(cfg, "explore.axis." + ax)), E(str(vals.get(ax) or "").strip() or "—")) for ax in axes)
+    return '\n    <dt>%s</dt><dd class="axes">%s</dd>' % (E(t(cfg, "explore.axes")), lines)
+
+
 def compare_page(cfg, data):
     T = lambda k, **kw: E(t(cfg, "explore." + k, **kw))
     cols = []
@@ -217,7 +335,7 @@ def compare_page(cfg, data):
   <header><span class="letter">{ID}</span><h2>{name}</h2><span class="badge">{badge}</span></header>
   <div class="frame"><div class="screen"><iframe src="{id}/index.html" title="{ID} · {name}" loading="lazy"></iframe></div></div>
   <p class="summary">{summary}</p>
-  <dl>
+  <dl>{axes}
     <dt>{l_best}</dt><dd>{best}</dd>
     <dt>{l_pros}</dt><dd>{pros}</dd>
     <dt>{l_cons}</dt><dd>{cons}</dd>
@@ -227,7 +345,7 @@ def compare_page(cfg, data):
   </dl>
   <a class="open" href="{id}/index.html" target="_blank" rel="noopener">{l_open}</a>
 </article>""".format(
-            st=E(st), id=E(x["id"]), ID=E(x["id"].upper()), name=E(x.get("name") or "—"),
+            st=E(st), id=E(x["id"]), ID=E(x["id"].upper()), name=E(x.get("name") or "—"), axes=axes_block(cfg, data, x),
             badge=T("status." + st), summary=E(x.get("summary") or ""),
             l_best=T("bestFor"), best=E(x.get("bestFor") or "—"),
             l_pros=T("pros"), pros=ul(x.get("pros")), l_cons=T("cons"), cons=ul(x.get("cons")),
@@ -415,13 +533,143 @@ def cmd_list(cfg, a):
     print("\n".join(rows) if rows else "No explorations in %s" % cfg["paths"]["explorations"])
 
 
+# ---------- selftest ----------
+
+def _quiet(fn, *a):
+    """(exit code or None, printed text) of fn(*a) with stdout captured; die() is caught."""
+    import contextlib, io
+    buf, code = io.StringIO(), None
+    with contextlib.redirect_stdout(buf):
+        try:
+            fn(*a)
+        except SystemExit as e:
+            code = e.code
+    return code, buf.getvalue()
+
+
+def _fixture(duration=True):
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="explore-selftest-"))
+    (d / "ds" / "acme" / "dist").mkdir(parents=True)
+    roles = {"bg": "--a-bg-"}
+    css = ":root{--a-bg-page:#fff;--a-space-4:16px"
+    if duration:
+        roles["duration"] = "--a-duration-"
+        css += ";--a-duration-fast:120ms;--a-duration-slow:300ms"
+    (d / "ds" / "acme" / "dist" / "acme.css").write_text(css + "}\n.a-btn{padding:8px}\n", encoding="utf-8")
+    (d / "ds" / "acme" / "ds.json").write_text(json.dumps({
+        "name": "acme", "label": "Acme DS", "version": "1.0.0", "css": {"bundle": "dist/acme.css"},
+        "tokens": {"prefix": "--a-", "roles": roles},
+        "theming": {"density": {"attr": "data-density", "values": ["comfortable", "compact"], "default": "comfortable"}}}),
+        encoding="utf-8")
+    (d / "ds" / "acme" / "catalog.md").write_text(
+        "# Catalogue\n\n## Components\n\n### Button\n\n- Class: `.a-btn`\n\n## Patterns\n\n### Master detail\n\n"
+        "- Class: `.a-split`\n\n### App shell\n\n- Class: `.a-app`\n", encoding="utf-8")
+    (d / "kit.config.json").write_text(json.dumps({"ds": "ds/acme", "language": "en"}), encoding="utf-8")
+    return d, load(d)
+
+
+def _ns(slug, axes=None, n=2):
+    return argparse.Namespace(slug=slug, title="Triage", question="How should a team triage tasks?", directions=n,
+                              app="acme-web", axes=axes)
+
+
+def _fill(d, axes):
+    data = read_json(d)
+    for x, name in zip(data["directions"], ("Grouped list", "Board")):
+        x.update(name=name, summary="One idea.", pros=["fast"], cons=["dense"], effort="S")
+        if "axes" in x:
+            x["axes"].update(axes.get(x["id"], {}))
+    write_json(d, data)
+    return data
+
+
+def selftest():
+    import shutil
+    d, cfg = _fixture()
+    opts = axis_options(cfg)
+    assert opts == {"density": ["comfortable", "compact"], "layout": ["master-detail", "app-shell"],
+                    "motion": ["--a-duration-fast", "--a-duration-slow"]}, opts
+    # axis_errors: a density value the DS does not offer, an empty value, a valid set, layout outside the patterns
+    e = axis_errors(opts, ["density"], {"id": "a", "axes": {"density": "roomy"}})
+    assert len(e) == 1 and e[0].startswith("direction a:") and "roomy" in e[0] and "compact" in e[0], e
+    e = axis_errors(opts, ["layout"], {"id": "b", "axes": {"layout": "  "}})
+    assert len(e) == 1 and "empty" in e[0] and "layout" in e[0], e
+    assert axis_errors(opts, ["density"], {"id": "a"}) and axis_errors(opts, ["density"], {"id": "a", "axes": {}})
+    ok = {"id": "a", "axes": {"density": "compact", "layout": "master-detail", "motion": "--a-duration-fast"}}
+    assert axis_errors(opts, ["density", "layout", "motion"], ok) == []
+    assert axis_errors(opts, ["layout"], {"id": "a", "axes": {"layout": "kanban"}}) == [], "layout outside: WARN, not ERROR"
+    e = axis_errors(opts, ["colour"], {"id": "a", "axes": {"colour": "blue"}})
+    assert len(e) == 1 and "colour" in e[0], "an axis outside density, layout, motion is an error"
+    # motion on a DS with no duration role: no options, so the axis is an error whatever the value
+    d2, cfg2 = _fixture(duration=False)
+    opts2 = axis_options(cfg2)
+    assert opts2["motion"] == [] and opts2["density"] == ["comfortable", "compact"], opts2
+    e = axis_errors(opts2, ["motion"], {"id": "a", "axes": {"motion": "--a-duration-fast"}})
+    assert len(e) == 1 and "tokens.roles.duration" in e[0], e
+    # init --axes: an unknown axis stops with ERROR naming it, nothing written
+    code, out = _quiet(cmd_init, cfg, _ns("bad", "density,bogus"))
+    assert code == 1 and out.startswith("ERROR:") and "bogus" in out, out
+    assert not folder(cfg, "bad", must_exist=False).exists()
+    code, out = _quiet(cmd_init, cfg2, _ns("nomotion", "motion"))
+    assert code == 1 and out.startswith("ERROR:") and "tokens.roles.duration" in out, out
+    assert not folder(cfg2, "nomotion", must_exist=False).exists()
+    # init --axes density,layout: top-level axes, one empty value per direction, a brief line naming the axes
+    code, out = _quiet(cmd_init, cfg, _ns("ax", " density , layout,density"))
+    assert code is None, out
+    ax = folder(cfg, "ax")
+    data = read_json(ax)
+    assert data["axes"] == ["density", "layout"], data["axes"]
+    assert all(x["axes"] == {"density": "", "layout": ""} for x in data["directions"]), data["directions"]
+    brief = (ax / "brief.md").read_text(encoding="utf-8")
+    assert t(cfg, "explore.briefAxes", axes="Density, Layout") in brief, brief
+    errs, _ = check_errors(cfg, ax, data)
+    assert any("axis density is empty" in x for x in errs), errs
+    data = _fill(ax, {"a": {"density": "compact", "layout": "master-detail"}, "b": {"density": "roomy", "layout": "kanban"}})
+    errs, warns = check_errors(cfg, ax, data)
+    assert errs == ["direction b: density 'roomy' is not a DS value (ds.json > theming.density.values: comfortable, compact)"], errs
+    assert any(w.startswith("direction b: layout 'kanban'") for w in warns), warns
+    data = _fill(ax, {"b": {"density": "comfortable", "layout": "app-shell"}})
+    errs, warns = check_errors(cfg, ax, data)
+    assert errs == [] and not [w for w in warns if "layout" in w], (errs, warns)
+    # compare prints "axis: value" under each direction
+    page = compare_page(cfg, data)
+    assert "Density: compact" in page and "Layout: master-detail" in page and "Density: comfortable" in page, page[-3000:]
+    assert page.count('class="axes"') == 2
+    # no --axes: no axes key, no brief line, no axes block (earlier output unchanged)
+    code, out = _quiet(cmd_init, cfg, _ns("plain"))
+    pl = folder(cfg, "plain")
+    pdata = read_json(pl)
+    assert "axes" not in pdata and all("axes" not in x for x in pdata["directions"]), pdata
+    pbrief = (pl / "brief.md").read_text(encoding="utf-8")
+    assert pbrief == t(cfg, "explore.briefTemplate", title="Triage", question="How should a team triage tasks?",
+                       date=today(), app="acme-web", axes=""), pbrief
+    assert "{axes}" not in pbrief and "axes" not in pbrief.lower()
+    pdata = _fill(pl, {})
+    assert check_errors(cfg, pl, pdata)[0] == [] and 'class="axes"' not in compare_page(cfg, pdata)
+    # locales: same keys in en and vi, the axis texts really translated
+    en = json.loads((KIT / "locales" / "en" / "explore.json").read_text(encoding="utf-8"))
+    vi = json.loads((KIT / "locales" / "vi" / "explore.json").read_text(encoding="utf-8"))
+    assert set(en) == set(vi), set(en) ^ set(vi)
+    for k in ("explore.axes", "explore.briefAxes", "explore.axis.density", "explore.axis.layout", "explore.axis.motion"):
+        assert k in en and en[k] != vi[k], k
+    assert "{axes}" in en["explore.briefTemplate"] and "{axes}" in vi["explore.briefTemplate"]
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.rmtree(d2, ignore_errors=True)
+    print("explore.py selftest OK")
+
+
 def main():
+    if "--selftest" in sys.argv:
+        selftest()
+        return
     ap = argparse.ArgumentParser(description="Design explorations: directions, comparison page, decision.",
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("init", help="create an exploration folder")
     p.add_argument("slug"); p.add_argument("--title", required=True); p.add_argument("--question")
     p.add_argument("--directions", type=int, default=3); p.add_argument("--app")
+    p.add_argument("--axes", help="named axes of difference, any of: %s (comma-separated)" % ", ".join(AXES))
     p = sub.add_parser("check", help="validate an exploration"); p.add_argument("slug")
     p = sub.add_parser("compare", help="write compare.html"); p.add_argument("slug")
     p = sub.add_parser("choose", help="record the user's choice")

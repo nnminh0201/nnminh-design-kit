@@ -40,6 +40,7 @@ Reason: an agent that builds the first idea turns a guess into a design decision
 - Each direction answers the same question with the same requirements. A direction that drops a requirement is not a direction; say so instead.
 - Prefer one direction that composes existing DS components only, so there is always a cheap option.
 - Name each direction by its idea ("Grouped list", "Board", "Focus mode"), not "Option 1".
+- Optional named axes of difference: `--axes density,layout,motion` (any subset) at `init`. **density** takes a value of `ds.json > theming.density.values`, **layout** a page pattern id from the catalogue (`catalog.py patterns`), **motion** a duration token under `tokens.roles.duration` (no motion tokens in the DS: the axis is off). Fill `axes` of every direction in `directions.json`; `check` rejects a density or motion value the DS does not offer and warns about a layout outside the catalogue patterns. Axes add to the structural difference and never replace it: two directions that differ only on axes are one direction.
 
 ## Step 3. Build each direction page
 
@@ -52,8 +53,8 @@ Fill `directions.json` for every direction: `name`, `summary` (one sentence), `b
 
 ## Step 4. Check and compare
 
-- `python3 $E check <slug>` must print `Exploration OK`. It checks pages, DS markers, version meta, raw colours and the description fields.
-- `python3 $E compare <slug>` writes `compare.html`: directions side by side or one at a time, in a phone, tablet or desktop frame, with the description under each.
+- `python3 $E check <slug>` must print `Exploration OK`. It checks pages, DS markers, version meta, raw colours, the description fields and the axis values.
+- `python3 $E compare <slug>` writes `compare.html`: directions side by side or one at a time, in a phone, tablet or desktop frame, with the description (and each `axis: value`) under each.
 - Open `compare.html` with Playwright (installed Chromium; never `playwright install`): no `pageerror`, every frame loads. Look at one screenshot per viewport.
 
 - Comparing directions on experience: score each one along the same flow with `<kit>/skills/review/references/heuristics-rubric.md` and put the result into its `pros`, `cons` and `risks`. When the screen has a type in `<kit>/skills/review/references/screens/index.md`, note the Must items each direction leaves out.
@@ -83,6 +84,7 @@ Report: exploration path, the question, directions with one line each, the decis
 - Never present a direction as chosen, approved or "recommended by the team" unless the user said so.
 - Never delete rejected directions; their reasons are part of the record.
 - Never copy visual style from reference images; directions differ in structure and behaviour, not style.
+- Axes of difference add to the structural difference and never replace it. An axis value is a DS value (a density value, a page pattern, a duration token), never a new colour, font, radius or other value.
 
 ## Record the wave
 Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which explore` prints one wave id (several plans in flight: add `--plan <file>` when `next` or `define` named one, else `--app <id>`): say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> explore`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.

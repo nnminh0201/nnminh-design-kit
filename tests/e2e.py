@@ -52,6 +52,7 @@ SELFTESTS = [
     [PY, S / "define/scripts/extract_rules.py", "--selftest"],
     [PY, S / "context/scripts/design.py", "--selftest"],
     [PY, S / "context/scripts/context.py", "--selftest"],
+    [PY, S / "explore/scripts/explore.py", "--selftest"],
     ["node", S / "annotate/scripts/capture.js", "--selftest"],
     [PY, S / "mockup/scripts/spec_audit.py", "--selftest"],
     ["node", S / "mockup/scripts/audit_selftest.js"],
@@ -1574,6 +1575,34 @@ def main():
     run([PY, S / "document/scripts/catalog.py", "build"], d)
     out = run([PY, S / "document/scripts/catalog.py", "check"], d) + run([PY, S / "document/scripts/catalog.py", "find", "shell"], d)
     check("Catalog OK" in out and "[page pattern]" in out, "catalog build/check/find: page patterns kept in catalog.json", out)
+
+    # explore: named axes of difference (density from ds.json > theming), on top of the structural difference
+    EX = S / "explore/scripts/explore.py"
+    out = run([PY, EX, "init", "e2e-axes-bad", "--title", "Triage", "--axes", "density,bogus"], d, expect=1)
+    check(out.startswith("ERROR:") and "bogus" in out and not (d / "docs/explorations/e2e-axes-bad").exists(),
+          "explore init --axes: an unknown axis stops with ERROR, nothing written", out)
+    run([PY, EX, "init", "e2e-axes", "--title", "Triage", "--question", "How should a team triage tasks?", "--directions", "2",
+         "--app", "acme-web", "--axes", "density"], d)
+    exd = d / "docs/explorations/e2e-axes"
+    dens = json.loads(dsj_p.read_text())["theming"]["density"]["values"]
+    exj = json.loads((exd / "directions.json").read_text())
+    check(exj["axes"] == ["density"] and all(x["axes"] == {"density": ""} for x in exj["directions"])
+          and "Density" in (exd / "brief.md").read_text(), "explore init --axes density: axes in directions.json and brief.md", json.dumps(exj)[:1500])
+    for x, name, v in zip(exj["directions"], ("Grouped list", "Board"), (dens[-1], "roomy")):
+        x.update(name=name, summary="One idea.", pros=["fast"], cons=["dense"], effort="S", axes={"density": v})
+    write(exd / "directions.json", json.dumps(exj, indent=2))
+    out = run([PY, EX, "check", "e2e-axes"], d, expect=1)
+    check("ERROR: direction b: density 'roomy' is not a DS value" in out, "explore check: a density value the DS does not offer is an error", out)
+    exj["directions"][1]["axes"]["density"] = dens[0]
+    write(exd / "directions.json", json.dumps(exj, indent=2))
+    out = run([PY, EX, "check", "e2e-axes"], d)
+    check("Exploration OK" in out, "explore check: DS density values pass", out)
+    run([PY, EX, "compare", "e2e-axes"], d)
+    cmp_html = (exd / "compare.html").read_text()
+    check("Density: %s" % dens[-1] in cmp_html and "Density: %s" % dens[0] in cmp_html and "Axes of difference" in cmp_html,
+          "explore compare: axis: value under each direction", cmp_html[-2500:])
+    shutil.rmtree(d / "docs/explorations")
+
     write(catmd, keep_cat)
     if not had_json:
         (d / "ds/acme/catalog.json").unlink()  # later steps see the profile as before
