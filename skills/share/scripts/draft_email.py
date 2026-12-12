@@ -27,6 +27,8 @@ and spec/index.md from the zip. It does not unzip the whole package, call the ne
   text). "{language}" in the path is the project language. Placeholders: {greeting} {intro} {figma} {demo} {sections}
   {package} {how_to_open} {feedback} {thanks} {signature} {feature} {version} {app} {pbi} {subject} {attachment}.
   Unknown placeholders stay as written (NOTE). Without a template the default layout is used.
+- Figma link opens in Dev Mode: `m=dev` is added to a figma.com/design (or /file) link, other query parts (node-id) stay;
+  kit.config.json > email.figmaDevMode = false (or --no-dev-mode) keeps the link as given.
 - Checks: Figma link on figma.com; demo link https; no file in the zip that mail filters block (.js ...);
   zip over --attach-limit-mb (mail provider limit, default 25 MB) -> no attachment, the body points to --package-link;
   zip over kit.config.json > handoff.maxZipMB -> NOTE.
@@ -34,7 +36,7 @@ Exit code 1 on ERROR. --selftest checks the template helpers (no package needed)
 """
 import argparse, csv, hashlib, html, io, json, re, shutil, sys, tempfile, zipfile
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit, parse_qsl, urlencode
 
 KIT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(KIT / "scripts"))
@@ -363,8 +365,21 @@ def from_template(cfg, tpl_path, warn, err, vals, secs, T):
     return body, htmlbody
 
 
+def dev_link(url):
+    """Figma design link with m=dev (opens in Dev Mode); other links and other query parts stay as they are."""
+    u = urlsplit(url)
+    if u.netloc not in ('figma.com', 'www.figma.com') or u.path.split('/')[1:2] not in (['design'], ['file']):
+        return url
+    q = [(k, v) for k, v in parse_qsl(u.query, keep_blank_values=True) if k != 'm'] + [('m', 'dev')]
+    return urlunsplit((u.scheme, u.netloc, u.path, urlencode(q, safe=':'), u.fragment))
+
+
 def selftest():
     miss = []
+    f = 'https://www.figma.com/design/KEY/Name'
+    assert dev_link(f + '?node-id=55341-5') == f + '?node-id=55341-5&m=dev' and dev_link(f) == f + '?m=dev'
+    assert dev_link(f + '?m=design&node-id=1-2') == f + '?node-id=1-2&m=dev' and dev_link(f + '?m=dev') == f + '?m=dev'
+    assert dev_link('https://www.figma.com/board/K/N') == 'https://www.figma.com/board/K/N' and dev_link('') == ''
     assert fill('Hi {greeting} <style>p{margin:0}</style> {nope}', {'greeting': 'team'}, miss) == \
         'Hi team <style>p{margin:0}</style> {nope}' and miss == ['nope'], miss
     h = text_to_html('Hello,\n\nFigma: https://www.figma.com/x\n- one\n- **two**\nBye')
@@ -433,6 +448,7 @@ def main():
     ap.add_argument('--attach-limit-mb', type=float, default=None, help='attachment limit in MB (default: kit.config.json > email.attachLimitMB, else 3)')
     ap.add_argument('--package-link', default='', help='download link used when the zip is too big to attach')
     ap.add_argument('--demo-needs-login', action='store_true', help='add a line that the demo site needs an account')
+    ap.add_argument('--no-dev-mode', action='store_true', help='keep the Figma link as given (default: open in Dev Mode, m=dev)')
     ap.add_argument('--template', default='', help='email layout file (default: kit.config.json > email.template)')
     ap.add_argument('--config', default='', help="handoff package config (pkg.json; default: found next to the package)")
     ap.add_argument('--allow-draft', action='store_true', help='compose from a package still awaiting Figma (never send it)')
@@ -469,6 +485,8 @@ def main():
         err.append('no version found in the package: pass --version x.y.z')
     if a.figma and urlparse(a.figma).netloc not in ('figma.com', 'www.figma.com'):
         err.append(f'Figma link is not on figma.com: {a.figma}')
+    elif a.figma and not a.no_dev_mode and (cfg.get('email') or {}).get('figmaDevMode', True) is not False:
+        a.figma = dev_link(a.figma)
     if demo and urlparse(demo).scheme != 'https':
         err.append(f'demo link must be https: {demo}')
     if not a.figma:

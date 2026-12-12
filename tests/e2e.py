@@ -310,8 +310,8 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.22.0"] * 3 and "## 0.22.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.22.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.23.0"] * 3 and "## 0.23.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.23.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     shutil.rmtree(d / ".claude")
 
     # wave status file and the next step (waves.py, kitconf.py next, brief.skip)
@@ -831,16 +831,34 @@ def main():
     out = run([PY, "-I", S / "share/scripts/draft_email.py", zp, "--app", "acme-web", "--feature", "[1234] Tasks",
                "--figma", "https://www.figma.com/design/TESTKEY/acme-test", "--signature", "Designer", "--out", d / "email2"], d)
     body, em = (d / "email2/body.txt").read_text(), json.loads((d / "email2/email.json").read_text())
-    check(body.startswith("Hi") and "Figma: https://www.figma.com/design/TESTKEY/acme-test" in body and "1. " not in body
+    check(body.startswith("Hi") and "Figma: https://www.figma.com/design/TESTKEY/acme-test?m=dev" in body and "1. " not in body
           and "File: Design - 1234.zip" in body and body.rstrip().endswith("Designer") and "{nope}" in body
-          and '<a href="https://www.figma.com/design/TESTKEY/acme-test">' in em["htmlBody"] and "unknown placeholders" in out,
+          and '<a href="https://www.figma.com/design/TESTKEY/acme-test?m=dev">' in em["htmlBody"] and "unknown placeholders" in out,
           "email.template: project layout, {language}, HTML built, unknown placeholder kept with a NOTE", body + out)
     write(d / "docs/mail.html", "<style>p{margin:0}</style><p>{greeting}</p><p>Figma: {figma}</p>{sections}<p>{thanks}</p>")
     out = run([PY, "-I", S / "share/scripts/draft_email.py", zp, "--app", "acme-web", "--feature", "[1234] Tasks", "--template", "docs/mail.html",
                "--figma", "https://www.figma.com/design/TESTKEY/acme-test", "--out", d / "email3"], d)
     em = json.loads((d / "email3/email.json").read_text())
-    check(em["htmlBody"].startswith("<style>p{margin:0}</style>") and "Figma: https://www.figma.com/design/TESTKEY/acme-test" in em["body"],
+    check(em["htmlBody"].startswith("<style>p{margin:0}</style>") and "Figma: https://www.figma.com/design/TESTKEY/acme-test?m=dev" in em["body"],
           "email.template .html: HTML body from the template, plain body from its text", json.dumps(em)[:1500])
+
+    # ---------- share: Figma link opens in Dev Mode (email.figmaDevMode, --no-dev-mode) ----------
+    node_link = "https://www.figma.com/design/TESTKEY/acme-test?node-id=1-2&m=design"
+    run([PY, "-I", S / "share/scripts/draft_email.py", zp, "--app", "acme-web", "--feature", "[1234] Tasks", "--figma", node_link,
+         "--out", d / "email-dev"], d)
+    body = (d / "email-dev/body.txt").read_text()
+    check("Figma: https://www.figma.com/design/TESTKEY/acme-test?node-id=1-2&m=dev" in body and "m=design" not in body,
+          "share: the Figma link gets m=dev, node-id stays, an old m= is replaced", body)
+    run([PY, "-I", S / "share/scripts/draft_email.py", zp, "--app", "acme-web", "--feature", "[1234] Tasks", "--figma", node_link,
+         "--no-dev-mode", "--out", d / "email-nodev"], d)
+    check("Figma: " + node_link in (d / "email-nodev/body.txt").read_text(), "share: --no-dev-mode keeps the Figma link as given")
+    cfg["email"]["figmaDevMode"] = False
+    write(d / "kit.config.json", json.dumps(cfg, indent=1))
+    run([PY, "-I", S / "share/scripts/draft_email.py", zp, "--app", "acme-web", "--feature", "[1234] Tasks", "--figma", node_link,
+         "--out", d / "email-cfg"], d)
+    check("Figma: " + node_link in (d / "email-cfg/body.txt").read_text(), "share: email.figmaDevMode false keeps the Figma link as given")
+    del cfg["email"]["figmaDevMode"]
+    write(d / "kit.config.json", json.dumps(cfg, indent=1))
 
     # ---------- share: group names, change types, first release, awaiting Figma (K-F17, K-B10, K-B5) ----------
     p2 = d / "item2" / "pkg"

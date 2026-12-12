@@ -48,7 +48,7 @@ DEFAULTS = {
                 "smokeWidths": [400, 768, 1280], "tokens": False, "tokensInclude": [], "requireNotes": "warn", "gaps": True,
                 "design": True},
     "email": {"subject": "[{app}] Design - {feature} - {version}", "attachLimitMB": 3, "demoLinks": True, "maxItems": 12,
-              "template": None},
+              "template": None, "figmaDevMode": True},
     "deploy": {"type": "none", "site": None},
     "server": None,
     "sync": {"command": None, "check": None, "prepare": None, "post": None},
@@ -1010,7 +1010,7 @@ def selftest():
         "csv": {"qc": {"id": "ID", "steps": "Steps"}}, "specFiles": {"archive": "old-units.md", "legacy": ["luu-tru.md"]}},
         "skills": {"handoff": {"model": "m1", "effort": "high"}}}))
     c = load(d)
-    assert c["email"]["demoLinks"] is True and c["email"]["maxItems"] == 12, "email defaults"
+    assert c["email"]["demoLinks"] is True and c["email"]["maxItems"] == 12 and c["email"]["figmaDevMode"] is True, "email defaults"
     assert c["figma"]["adoptSuffixes"] == [] and check(dict(c, figma={"adoptSuffixes": "x"})), "figma.adoptSuffixes default and check"
     assert c["handoff"]["zipName"] == "Design - {pbi}" and c["handoff"]["dsLabel"] == "auto", "handoff defaults kept"
     assert check(c) == [], check(c)
