@@ -1016,6 +1016,65 @@ def main():
                   "validation.py snap: a view with no shot is named in one ERROR line; the shots that worked are kept", out)
         finally:
             srv2.shutdown()
+        # validation.py craft: facts from validate.js --craft, judged in Python (CR-01..CR-07). Inline px: a fixture, not a DS page.
+        cf = d / "craft"
+        long_txt = ("Craft fixture text that wraps onto many lines so the measure has a real paragraph to read here. " * 5).strip()
+        write(cf / "index.html", "<!doctype html><html lang=\"en\"><head><title>craft</title><style>\n"
+              "body{margin:0;font-family:sans-serif;font-size:16px} main{padding:0 20px} section>*,section>*>*{margin:0}\n"
+              ".mono{font-family:monospace;font-size:14px}</style></head><body><main>\n"
+              "<section id=\"bad\">\n"
+              " <div id=\"sizes\"><div style=\"font-size:12px\">Twelve</div><div style=\"font-size:14px\">Fourteen</div>"
+              "<div style=\"font-size:16px\">Sixteen</div><div style=\"font-size:20px\">Twenty</div><div style=\"font-size:28px\">Big</div></div>\n"
+              " <div id=\"weights\"><div style=\"font-weight:400\">Regular</div><div style=\"font-weight:500\">Medium</div>"
+              "<div style=\"font-weight:600\">Semi</div></div>\n"
+              " <div id=\"col\"><div>Edge zero</div><div style=\"margin-left:7px\">Edge seven</div><div>Edge zero again</div></div>\n"
+              " <p id=\"wide\" class=\"mono\" style=\"width:130ch\">" + long_txt + "</p>\n"
+              " <h2 id=\"tight\" style=\"font-size:20px;margin:4px 0 24px\">Tight heading</h2>\n"
+              " <div id=\"label\" style=\"font-size:12px\">A one-line label</div>\n"
+              " <div id=\"ghost\" hidden style=\"font-size:99px\">Hidden</div>\n"
+              " <div id=\"away\" style=\"position:absolute;left:-9999px;font-size:99px\">Off canvas</div>\n"
+              " <div id=\"zero\" style=\"font-size:99px;width:0;height:0;overflow:hidden\">Zero</div>\n"
+              "</section>\n"
+              "<section id=\"clean\">\n"
+              " <p id=\"calm\" class=\"mono\" style=\"width:70ch\">" + long_txt + "</p>\n"
+              " <h2 id=\"airy\" style=\"font-size:20px;margin:24px 0 8px\">Airy heading</h2>\n"
+              " <p class=\"mono\">Short closing line.</p>\n"
+              "</section></main></body></html>\n")
+        write(cf / "empty.html", "<!doctype html><html lang=\"en\"><head><title>empty</title></head><body><main>"
+              "<div hidden style=\"font-size:40px\">only hidden content</div></main></body></html>\n")
+        srv3, base3 = serve(cf)
+        try:
+            cdir = d / "craftdir"
+            write(cdir / "plan.json", json.dumps({"url": base3 + "index.html", "screens": [{"id": "S01", "route": ""}, {"id": "S02", "route": ""}]}))
+            CR = [PY, S / "validate/scripts/validation.py", "craft", "--app", "acme-web", "--dir", cdir, "--viewports", "1280"]
+            out = run(CR, d)
+            cj = sorted(cdir.glob("craft/*/craft.json"))
+            cjson = json.loads(cj[-1].read_text()) if cj else {}
+            st = {r["code"]: r["status"] for r in cjson.get("rows", [])}
+            check(all(st.get(c) == "Partly" for c in ("CR-01", "CR-02", "CR-03", "CR-04", "CR-06")),
+                  "validation.py craft: the bad section fails CR-01..04 and CR-06, the clean one passes (Partly)", json.dumps(cjson)[:3000])
+            views = cjson.get("views", [])
+            regs = [r for v in views for r in v.get("regions", [])]
+            check(len(views) == 2 and regs and not any(99 in r.get("sizes", []) for r in regs),
+                  "validate.js --craft: hidden, off-canvas and zero-size elements add no font size", json.dumps(views)[:3000])
+            bad = [r for r in regs if "bad" in r.get("sel", "")]
+            meas = [m["sel"] for r in bad for m in r.get("measures", [])]
+            check(len(bad) == 2 and len(meas) == 2 and all("wide" in m for m in meas),
+                  "validate.js --craft: the measure counts the wrapping paragraph only (not the one-line label)", json.dumps(bad)[:3000])
+            lines = out.strip().splitlines()
+            check(len(lines) <= 3 and "craft.md" in out and (cj[-1].parent / "craft.md").is_file()
+                  and "default" in (cj[-1].parent / "craft.md").read_text(),
+                  "validation.py craft: three lines at most, names craft.md; the limits say default", out)
+            write(cdir / "plan.json", json.dumps({"url": base3 + "empty.html", "screens": [{"id": "S01", "route": ""}]}))
+            out = run(CR, d)
+            cjson = json.loads(sorted(cdir.glob("craft/*/craft.json"))[-1].read_text())
+            st = {r["code"]: r["status"] for r in cjson["rows"]}
+            check(all(st[c] == "N/A" for c in ("CR-01", "CR-02", "CR-03", "CR-04", "CR-05", "CR-06")) and st["CR-07"] == "Can't tell",
+                  "validation.py craft: an empty page (only hidden content) is N/A, never Pass", json.dumps(cjson["rows"]))
+            out = run(CR + ["--screens", "S99"], d, expect=1)
+            check("ERROR" in out and "S99" in out, "validation.py craft --screens: an id that is not in the plan stops with an ERROR line", out)
+        finally:
+            srv3.shutdown()
 
         stage('validate init --url and parity (browser)')
         # validate init --url on a page whose routes and ids come from its script (K11-6); parity of two builds with a

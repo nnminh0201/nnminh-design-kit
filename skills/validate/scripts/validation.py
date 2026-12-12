@@ -103,6 +103,13 @@ Every command takes --dir <folder>: plan, runs and baseline there instead of <pa
       Pairs the before and after shots of a change, compares them with the same pixel rule as run, writes diff/ for the shots that
       changed and before-after.md (template skills/prototype/assets/before-after.md): a table with both images, the share of changed
       pixels, your note per screen and an empty "Intended?" column for the reviewer; unchanged shots are one line without images.
+  validation.py craft --app <id> [--screens S01,S02] [--viewports 1280,390] [--url U] [--json <results.json>] [--artifacts <dir>]
+      Measure the craft items CR-01 to CR-07 for review critique and prototype step 6b: validate.js --craft collects facts
+      per screen, state and width (first DS mode; font sizes and weights per region, left edges, characters per line of
+      text that wraps, gaps, space around headings, rendered values and the DS scale of tokens.roles), and this script
+      judges them against ds.json > craft (kit defaults for the keys it does not declare: "default" in the report).
+      Writes <paths.validation>/<app>/craft/<YYYY-MM-DD>/craft.json and craft.md; prints three lines at most. --json:
+      judge the facts of an earlier validate.js --craft run, no browser. Never writes a baseline or a screenshot.
   validation.py report --app <id> [--run <run folder>] [--waivers <file>] [--compare <run|report.json|none>]
       Rebuild report.md from a run's results.json (for example after changing the threshold).
 
@@ -1730,6 +1737,125 @@ def craft_judge(views, limits, source):
     ]
 
 
+CRAFT_STATUS_KEYS = {"Pass": "pass", "Partly": "partly", "Missing": "missing", "N/A": "na", "Can't tell": "cantTell",
+                     "Deviates from the DS": "deviates"}
+CRAFT_STATUS_ORDER = ("Missing", "Partly", "Deviates from the DS", "Can't tell", "N/A", "Pass")
+
+
+def craft_limit_text(cfg, code, limits):
+    """The Limit cell of one row, in the project language (CR-07: the DS scale, no ds.json > craft key)."""
+    m = limits["measure"]
+    kw = {"CR-01": {"n": limits["maxTypeSteps"]}, "CR-02": {"n": limits["maxWeightSteps"]}, "CR-03": {"n": _num(limits["alignTolerancePx"])},
+          "CR-04": {"min": _num(m["min"]), "max": _num(m["max"])}, "CR-05": {"n": _num(limits["groupGapRatio"])},
+          "CR-06": {"n": _num(limits["headingGapRatio"])}, "CR-07": {"n": _num(CRAFT_SCALE_TOLERANCE)}}[code]
+    return t(cfg, "validate.craft.limit." + code, **kw)
+
+
+def craft_report(cfg, rows, meta):
+    """craft.md: one table row per CRAFT_CODES row (Code | Item | Status | Checked | Failed | Limit | Where), "default" beside
+    a limit that came from the kit, and the line that sends CR-08 and CR-09 to the validate report. meta: app, url, viewports,
+    mode, views (count), limits."""
+    T = lambda k, **kw: t(cfg, "validate.craft." + k, **kw)
+    lines = ["# " + T("title", app=meta["app"]), "",
+             T("meta", url=meta["url"], viewports=meta["viewports"], mode=meta["mode"], views=meta["views"]), "", T("note"), "",
+             "| %s | %s | %s | %s | %s | %s | %s |" % (T("code"), T("item"), T("status"), T("checked"), T("failed"), T("limit"), T("where")),
+             "|---|---|---|---|---|---|---|"]
+    for r in rows:
+        limit = craft_limit_text(cfg, r["code"], meta["limits"]) + (" (%s)" % T("default") if r["source"] == "default" and r["code"] != "CR-07" else "")
+        lines.append("| %s | %s | %s | %d | %d | %s | %s |" % (
+            r["code"], T("item." + r["code"]), T("status." + CRAFT_STATUS_KEYS.get(r["status"], "na")), r["checked"], r["failed"],
+            _cell(limit), _cell("; ".join(r["places"])) or "—"))
+    lines += ["", T("readValidate"), ""]
+    return "\n".join(lines)
+
+
+def craft_views(res):
+    """(views, fatal) from a results.json of validate.js --craft: one Task 2 view dict per item with facts; fatal = items without."""
+    views, fatal = [], []
+    for it in res.get("items") or []:
+        if it.get("fatal") or not isinstance(it.get("craft"), dict):
+            fatal.append(it)
+            continue
+        views.append(dict(it["craft"], screen=it.get("screen", ""), state=it.get("state", ""), vp=it.get("vp", 0), mode=it.get("mode", "")))
+    return views, fatal
+
+
+def cmd_craft(cfg, a):
+    """Measure CR-01..CR-07 on the rendered screens (validate.js --craft) and judge the facts against ds.json > craft (kit defaults
+    for the keys it does not declare). Read-only: no baseline, no screenshot. Writes craft.json and craft.md under
+    <validation>/<app>/craft/<date>/; prints three lines at most."""
+    probs = kitconf.craft_problems(cfg.get("_ds") or {})
+    if probs:
+        die("ds.json > craft is not valid: " + "; ".join(probs))
+    limits, source = kitconf.craft_limits(cfg)
+    app = app_cfg(cfg, a.app)
+    out = vdir(cfg, a.app) / "craft" / dt.date.today().isoformat()
+    attr, modes, theming = mode_setup(cfg)
+    if a.json:   # judge facts already collected (a results.json of validate.js --craft): no browser
+        try:
+            res = json.loads(Path(a.json).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            die("--json %s: %s" % (a.json, e))
+        url = res.get("url") or a.json
+    else:
+        plan = vdir(cfg, a.app) / "plan.json"
+        pl = json.loads(plan.read_text(encoding="utf-8")) if plan.is_file() else None
+        url = entry_url(cfg, a, app, pl)
+        art = artifacts_root(cfg, a)
+        tmp = (art / a.app / "craft" if art else out.parent) / ".craft-tmp"   # the raw browser output: removed after the run
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        if pl is None:   # no plan yet: the entry page only (craft never writes a plan)
+            plan = tmp / "plan.json"
+            plan.write_text(json.dumps({"screens": [{"id": "S01", "name": "Entry", "route": ""}], "flows": []}), encoding="utf-8")
+        roles = ((cfg.get("_ds") or {}).get("tokens") or {}).get("roles") or {}
+        cmd = ["node", str(HERE / "validate.js"), "--url", url, "--plan", str(plan), "--out", str(tmp), "--shots", str(tmp / "shots"),
+               "--viewports", a.viewports, "--modes", modes[0], "--mode-attr", attr, "--project", cfg["_root"],
+               "--theming", json.dumps(theming), "--craft",
+               "--craft-roles", json.dumps({k: roles.get(r) for k, r in CRAFT_ROLES.items()})]
+        if limits.get("regions"):
+            cmd += ["--craft-regions", json.dumps(limits["regions"])]
+        if a.screens:
+            cmd += ["--only", a.screens]
+        st = (cfg.get("validate") or {}).get("setTheme")
+        if st:
+            cmd += ["--set-theme", st]
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        try:
+            res = json.loads((tmp / "results.json").read_text(encoding="utf-8")) if p.returncode == 0 else None
+        except (OSError, ValueError):
+            res = None
+        shutil.rmtree(tmp, ignore_errors=True)
+        if res is None:
+            errs = [x for x in p.stdout.splitlines() if x.startswith("ERROR:")]
+            if errs:   # validate.js said why (an id not in the plan, a server that does not answer): its ERROR line is enough
+                print("\n".join(errs))
+                sys.exit(1)
+            sys.stdout.write(p.stdout + p.stderr[-2000:])
+            die("browser run failed")
+    views, fatal = craft_views(res)
+    if fatal:
+        die("%d view(s) have no craft facts: %s" % (len(fatal), "; ".join(
+            "%s %s %s: %s" % (it.get("screen"), it.get("state"), it.get("vp"), it.get("fatal") or "no facts") for it in fatal[:3])))
+    rows = craft_judge(views, limits, source)
+    out.mkdir(parents=True, exist_ok=True)
+    meta = {"app": a.app, "url": url, "viewports": a.viewports, "mode": modes[0], "views": len(views), "limits": limits}
+    (out / "craft.json").write_text(json.dumps({"app": a.app, "url": url, "date": out.name, "viewports": a.viewports, "mode": modes[0],
+                                                "limits": limits, "source": source, "rows": rows, "views": views},
+                                               ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (out / "craft.md").write_text(craft_report(cfg, rows, meta), encoding="utf-8")
+    counts = {}
+    for r in rows:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    print("Craft: %d view(s)%s · %s" % (len(views), " of the entry page (no plan.json: run init and keep the screens to measure)"
+                                         if not a.json and pl is None else "",
+                                         " · ".join("%d %s" % (counts[s], s) for s in CRAFT_STATUS_ORDER if s in counts)))
+    worst = sorted((r for r in rows if r["places"] and r["failed"]), key=lambda r: (-r["failed"], r["code"]))[:3]
+    if worst:
+        print("Worst: " + "; ".join("%s %s" % (r["code"], r["places"][0]) for r in worst))
+    print("Report: %s (CR-08 and CR-09: read the validate report)" % shown(cfg, out / "craft.md"))
+
+
 def selftest():
     m = {"frames": {"F": "#d iframe"}, "screens": [
         {"id": "S01", "flow": "f1", "steps": [{"goto": "apps/a/index.html#/"}, {"wait": 300}]},
@@ -2215,6 +2341,47 @@ def selftest():
     assert crow([cview([creg(sizes=[1, 2, 3])])], "CR-01", limits=lim2)["status"] == "Missing"
     assert crow([cview([creg(measures=[{"sel": "p", "charsPerLine": 30}])])], "CR-04", limits=lim2)["status"] == "Pass"
     assert crow([cview([creg(columns=[{"sel": "a", "lefts": [0, 7]}])])], "CR-03", limits=lim2)["status"] == "Pass"
+    # craft report and command (facts from --json, no browser); locale keys of validate.json in both languages
+    en = json.loads((KIT / "locales/en/validate.json").read_text(encoding="utf-8"))
+    vi = json.loads((KIT / "locales/vi/validate.json").read_text(encoding="utf-8"))
+    assert en.keys() == vi.keys() and all(k.startswith("validate.") for k in en), sorted(set(en) ^ set(vi))
+    assert all("validate.craft.item." + c in en and "validate.craft.limit." + c in en for c in CRAFT_CODES), "a title per craft code"
+    assert all("validate.craft.status." + k in en for k in CRAFT_STATUS_KEYS.values()), "a word per craft status"
+    with tempfile.TemporaryDirectory() as tmp:
+        tp = Path(tmp)
+        kcfg = {"_root": tmp, "paths": {"validation": "docs/validation"}, "language": "en", "stack": "html",
+                "apps": [{"id": "a", "path": "apps/a"}], "_ds": {}, "_ds_dir": None}
+        bad_view = {"screen": "S01", "state": "default", "vp": 1280, "mode": "light", "errors": [],
+                    "craft": {"regions": [creg("section#x", sizes=[12, 14, 16, 20, 24], weights=[400])],
+                              "rendered": {"fontSize": [], "space": [], "radius": []}, "scale": {"fontSize": None, "space": None, "radius": None}}}
+        (tp / "res.json").write_text(json.dumps({"url": "http://x/", "items": [bad_view]}), encoding="utf-8")
+        ns = argparse.Namespace(app="a", json=str(tp / "res.json"), viewports="1280", screens=None, url=None, artifacts=None)
+
+        def craft_out(cfg_):
+            buf = io.StringIO()
+            code = 0
+            with contextlib.redirect_stdout(buf):
+                try:
+                    cmd_craft(cfg_, ns)
+                except SystemExit as e:
+                    code = e.code
+            return code, buf.getvalue()
+        code, out = craft_out(kcfg)
+        cd = tp / "docs/validation/a/craft" / dt.date.today().isoformat()
+        assert code in (0, None) and len(out.strip().splitlines()) <= 3 and "craft.md" in out, out
+        md, cj = (cd / "craft.md").read_text(encoding="utf-8"), json.loads((cd / "craft.json").read_text(encoding="utf-8"))
+        assert [r["code"] for r in cj["rows"]] == list(CRAFT_CODES) and cj["rows"][0]["status"] == "Missing", cj["rows"]
+        assert "| CR-01 | Font-size steps in one region | Missing | 1 | 1 | at most 4 sizes (default) | S01 · default · 1280 · section#x: 5 sizes |" in md, md
+        assert "CR-08 and CR-09: read the validate report" in md and "| CR-07 |" in md and "Worst: CR-01 S01" in out, md + out
+        md_vi = craft_report(dict(kcfg, language="vi"), cj["rows"], {"app": "a", "url": "u", "viewports": "1280", "mode": "light",
+                                                                      "views": 1, "limits": cj["limits"]})
+        assert "Số bậc cỡ chữ trong một vùng" in md_vi and "(mặc định)" in md_vi and "CR-08 và CR-09" in md_vi, md_vi
+        # a view without facts stops with one ERROR line naming it; a malformed ds.json > craft is an ERROR, never a traceback
+        (tp / "res.json").write_text(json.dumps({"items": [bad_view, {"screen": "S02", "state": "default", "vp": 390, "fatal": "step 1: boom"}]}))
+        code, out = craft_out(kcfg)
+        assert code == 1 and out.startswith("ERROR:") and "S02 default 390: step 1: boom" in out, out
+        code, out = craft_out(dict(kcfg, _ds={"craft": {"maxTypeSteps": "four"}}))
+        assert code == 1 and out.startswith("ERROR:") and "craft.maxTypeSteps" in out, out
     print("validation.py selftest OK")
 
 
@@ -2274,13 +2441,19 @@ def main():
     p.add_argument("--note", action="append", help='what changed on one screen: S01="Search moved to the header" (repeatable)')
     p.add_argument("--threshold", type=float, help="percent of pixels (default plan, validate.threshold, 0.5)")
     p.add_argument("--min-pixels", type=int, help="changed pixels that count as a change (default 100)")
+    p = sub.add_parser("craft", help="measure the craft items CR-01..CR-07 of the rendered screens (review critique, prototype step 6b)")
+    p.add_argument("--app", required=True)
+    p.add_argument("--screens", help="comma list of plan screen ids (default: every screen of the plan)")
+    p.add_argument("--viewports", default="1280,390")
+    p.add_argument("--url", help="entry URL (default: plan url, else the app entry)")
+    p.add_argument("--json", help="judge the facts in this results.json of validate.js --craft instead of opening the browser")
     p = sub.add_parser("report", help="rebuild the report of a run")
     p.add_argument("--app", required=True); p.add_argument("--run"); p.add_argument("--threshold", type=float)
     p.add_argument("--min-pixels", type=int)
     for sp in sub.choices.values():
         sp.add_argument("--dir", help="folder for the plan, runs and baseline (default <paths.validation>/<app>; parity: the report "
                                       "folder, default <paths.validation>/<app>/parity)")
-    for k in ("run", "parity", "snap", "changes"):
+    for k in ("run", "parity", "snap", "changes", "craft"):
         sub.choices[k].add_argument("--artifacts", help="folder for screenshots and diffs outside the repository (default "
                                                         "kit.config.json > validate.artifactsDir, else inside the validation folder)")
     for k in ("run", "report"):
@@ -2300,7 +2473,7 @@ def main():
     else:
         cfg = load(app=a.app)  # the app's own DS profile (apps[].ds): theming attributes, touch targets
     {"init": cmd_init, "run": cmd_run, "baseline": cmd_baseline, "report": cmd_report, "parity": cmd_parity,
-     "status": cmd_status, "snap": cmd_snap, "changes": cmd_changes}[a.cmd](cfg, a)
+     "status": cmd_status, "snap": cmd_snap, "changes": cmd_changes, "craft": cmd_craft}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":

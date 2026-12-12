@@ -5,6 +5,8 @@
 //                    [--viewports 390,768,1280] [--modes light,dark] [--mode-attr data-mode] [--touch-min 44]
 //                    [--theming '{"brand":"data-brand"}'] [--set-theme '<JS body using key, value>'] [--axe <axe.min.js or folder>]
 //                    [--waive '["#shell"]'] [--parity] [--shots-only [--only S01,S02]]
+//                    [--craft --craft-roles '{"fontSize":"--acme-font-size-","space":"--acme-space-","radius":"--acme-radius-"}'
+//                     [--craft-regions '["section", ".acme-card"]'] [--only S01,S02]]
 //   node validate.js --discover --url <served page> [--content-root 'main, #app, [role=main]']
 //
 // --discover: open the page, let its scripts run, and print one JSON line read from the rendered DOM (for validation.py
@@ -14,6 +16,14 @@
 // (ids, data-testid, aria-label) of visible elements inside the content root: the first selector of the list that
 // matches (plan / config contentRoot), never the shell around it.
 // --shots-only: only a screenshot of each view (no page checks, focus, axe or flows); --only limits it to those screen ids.
+// --craft: like --shots-only, but no screenshot either: every view gets item.craft = {regions, rendered, scale}, raw facts
+// for validation.py craft (which judges them against ds.json > craft; no threshold is written here). A region is a
+// landmark, section, dialog, a DS card root or a direct child of the content root (--craft-regions: these selectors
+// instead), each element counted in its innermost region; per region: distinct font sizes and weights of text, left edges
+// of blocks stacked in one parent, characters per line of text blocks that wrap onto two or more lines, gaps between the
+// region's blocks and inside them, space above and below each heading. rendered: font sizes, spacings and radii in px;
+// scale: the custom properties on :root with each --craft-roles prefix, resolved to px. Hidden (hidden, display:none,
+// visibility:hidden), zero-size and off-canvas elements add nothing.
 // --parity: no axe or focus check; every view also records a snapshot (visible text lines, interactive elements by
 // role and name, aria states, the tag and classes of the elements of the content root by role, name and order) and
 // every flow its URL after each step (relative to the entry folder, path only) and
@@ -77,7 +87,7 @@ function args() {
 }
 const A = args();
 if (A.help || !A.url || (!A.discover && (!A.plan || !A.out))) {
-  console.log('usage: node validate.js --url <entry URL> --plan plan.json --out <dir> [--viewports 390,768,1280] [--modes light,dark] [--mode-attr data-mode] [--touch-min 44] [--project <dir>] [--theming <json>] [--set-theme <js>] [--axe <path>] [--waive <json>] [--parity] [--shots-only [--only S01,S02]]\n' +
+  console.log('usage: node validate.js --url <entry URL> --plan plan.json --out <dir> [--viewports 390,768,1280] [--modes light,dark] [--mode-attr data-mode] [--touch-min 44] [--project <dir>] [--theming <json>] [--set-theme <js>] [--axe <path>] [--waive <json>] [--parity] [--shots-only [--only S01,S02]] [--craft --craft-roles <json> [--craft-regions <json>]]\n' +
     '       node validate.js --discover --url <served page> [--content-root <selector list>]');
   process.exit(A.help ? 0 : 1);
 }
@@ -86,6 +96,12 @@ const PARITY = !!A.parity;
 // --shots-only: a screenshot of each view and nothing else (no page checks, focus, axe or flows); --only S01,S02 limits it to
 // those screens (an id that is not in the plan stops the run). Used by validation.py snap (before/after shots).
 const SHOTS_ONLY = !!A['shots-only'];
+// --craft: facts for validation.py craft instead of checks and screenshots (see craftFacts); --only works the same way.
+const CRAFT = !!A.craft;
+const jsonArg = (k, dflt) => { try { return A[k] && A[k] !== true ? JSON.parse(A[k]) : dflt; } catch (e) {
+  console.log('ERROR: --' + k + ' is not valid JSON (' + e.message + ')'); process.exit(1); } };
+const CRAFT_ROLES = jsonArg('craft-roles', {});
+const CRAFT_REGIONS = jsonArg('craft-regions', null);
 const ONLY = A.only && A.only !== true ? String(A.only).split(',').map(x => x.trim()).filter(Boolean) : null;
 if (ONLY) {
   const known = (plan.screens || []).map(x => x.id);
@@ -401,6 +417,155 @@ async function openPage(ctx, route, mode, prepare, errors, reload) {
   return page;
 }
 
+// Craft facts of a view (validate.js --craft, judged by validation.py craft). Facts only: no threshold is applied here.
+// roles: {fontSize, space, radius} -> custom property prefix (null or missing: that scale is unknown); regions: selectors
+// that replace the default region list, or null. Returns {regions: [{sel, sizes, weights, columns, measures, groups,
+// headings}], rendered: {fontSize, space, radius: [{px, sel}]}, scale: {fontSize, space, radius: [px] | null}}.
+async function craftFacts(page, roles, regions) {
+  return withRegions(page, ({ spec, roles, regionSels }, regionsOf) => {
+    const r1 = v => Math.round(v * 100) / 100;
+    const docW = Math.max(document.documentElement.scrollWidth, window.innerWidth);
+    const docH = Math.max(document.documentElement.scrollHeight, window.innerHeight);
+    // shown: not display:none / hidden (no box), not visibility:hidden, not zero-size (1 px or less), not off the canvas
+    const shown = el => {
+      const s = getComputedStyle(el);
+      if (s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse') return false;
+      const b = el.getBoundingClientRect();
+      if (b.width <= 1 || b.height <= 1) return false;
+      const x = b.left + window.scrollX, y = b.top + window.scrollY;
+      return x + b.width > 0 && y + b.height > 0 && x < docW && y < docH;
+    };
+    const label = el => {
+      const t = el.tagName.toLowerCase();
+      if (el.id) return t + '#' + el.id;
+      const c = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map(x => '.' + x).join('');
+      if (c) return t + c;
+      const p = el.parentElement;
+      if (!p) return t;
+      const i = [...p.children].indexOf(el) + 1;
+      return (p === document.body ? 'body' : label(p)) + ' > ' + t + ':nth-child(' + i + ')';
+    };
+    const all = (root, sel) => { try { return [...root.querySelectorAll(sel)]; } catch (e) { return []; } };
+    const RG = regionsOf(spec);
+    const roots = RG.roots.concat(RG.portals).map(x => x.el);
+    // region elements: the content roots, then the default list (or --craft-regions) inside them
+    const DEFAULT = 'main, header, footer, nav, aside, form[aria-label], [role=main], [role=banner], [role=navigation], ' +
+      '[role=complementary], [role=contentinfo], [role=region], [role=search], section, dialog, [role=dialog], [role=alertdialog]';
+    const isCard = el => (el.getAttribute('class') || '').split(/\s+/).some(c => /(^|[-_])card$/i.test(c));
+    let regs = [];
+    for (const root of roots) {
+      if (regionSels) regs.push(...all(root, regionSels.join(', ')), ...(regionSels.some(s => { try { return root.matches(s); } catch (e) { return false; } }) ? [root] : []));
+      else regs.push(root, ...all(root, DEFAULT), ...all(root, '[class*="card"]').filter(isCard), ...[...root.children]);
+    }
+    regs = [...new Set(regs)].filter(shown);
+    const regSet = new Set(regs);
+    const regionOf = el => { for (let n = el; n; n = n.parentElement) if (regSet.has(n)) return n; return null; };
+    const facts = new Map(regs.map(r => [r, { sel: label(r), sizes: new Set(), weights: new Set(), columns: [], measures: [], groups: null, headings: [] }]));
+    const rendered = { fontSize: new Map(), space: new Map(), radius: new Map() };
+    const keep = (kind, px, el) => { if (px > 0 && !rendered[kind].has(r1(px))) rendered[kind].set(r1(px), label(el)); };
+    const ownText = el => [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+    const flowBlock = el => { const s = getComputedStyle(el);
+      return !/^(inline|contents|none|table-cell|table-row)/.test(s.display) && !/absolute|fixed/.test(s.position) && s.float === 'none'; };
+    // children of el that are shown blocks in normal flow, stacked from top to bottom (not side by side)
+    const stacked = el => {
+      const kids = [...el.children].filter(k => shown(k) && flowBlock(k)).map(k => ({ k, b: k.getBoundingClientRect() }));
+      for (let i = 1; i < kids.length; i++) if (kids[i].b.top < kids[i - 1].b.bottom - 1) return [];
+      return kids;
+    };
+    const lineCount = (el, fs) => {   // lines of text: tops of the text boxes more than half a font size apart
+      const rg = document.createRange(); rg.selectNodeContents(el);
+      const tops = [...rg.getClientRects()].filter(r => r.width > 0 && r.height > 0).map(r => r.top).sort((a, b) => a - b);
+      return tops.filter((t, i) => i === 0 || t - tops[i - 1] > fs / 2).length;
+    };
+    const canvas = document.createElement('canvas').getContext('2d');
+    const seen = new Set();
+    for (const reg of regs) {
+      for (const el of [reg, ...reg.querySelectorAll('*')]) {
+        if (seen.has(el)) continue;
+        seen.add(el);
+        const home = regionOf(el);
+        if (!home || !shown(el)) continue;
+        const f = facts.get(home), s = getComputedStyle(el);
+        const fs = parseFloat(s.fontSize);
+        if (ownText(el)) {
+          f.sizes.add(r1(fs)); f.weights.add(Number(s.fontWeight) || s.fontWeight); keep('fontSize', fs, el);
+          const lines = /^inline/.test(s.display) || s.display === 'contents' ? 0 : lineCount(el, fs);
+          if (lines >= 2) {   // reading text: a block that wraps onto two lines or more
+            canvas.font = s.fontStyle + ' ' + s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily;
+            const txt = el.textContent.replace(/\s+/g, ' ').trim();
+            const avg = canvas.measureText(txt).width / Math.max(txt.length, 1);
+            const w = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+            if (avg > 0 && w > 0) f.measures.push({ sel: label(el), charsPerLine: r1(w / avg), lines });
+          }
+        }
+        for (const p of ['marginTop', 'marginRight', 'marginBottom', 'marginLeft', 'paddingTop', 'paddingRight', 'paddingBottom',
+          'paddingLeft', 'rowGap', 'columnGap']) keep('space', parseFloat(s[p]) || 0, el);
+        for (const p of ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius'])
+          if (/px/.test(s[p]) && !/%/.test(s[p])) keep('radius', parseFloat(s[p]) || 0, el);
+        // left edges of the blocks stacked in this parent; a block centred in the parent is not an edge
+        const kids = stacked(el);
+        if (kids.length >= 2) {
+          const pb = el.getBoundingClientRect(), mid = pb.left + pb.width / 2;
+          const lefts = kids.filter(x => Math.abs(x.b.left + x.b.width / 2 - mid) > 1 || Math.abs(x.b.width - pb.width) < 1).map(x => r1(x.b.left - pb.left));
+          if (lefts.length >= 2) f.columns.push({ sel: label(el), lefts });
+        }
+        // headings: space above (to the block before) and below (to the block after), both shown siblings in the flow
+        if (/^H[1-6]$/.test(el.tagName) || el.getAttribute('role') === 'heading') {
+          let prev = el.previousElementSibling, next = el.nextElementSibling;
+          while (prev && !(shown(prev) && flowBlock(prev))) prev = prev.previousElementSibling;
+          while (next && !(shown(next) && flowBlock(next))) next = next.nextElementSibling;
+          if (prev && next) {
+            const b = el.getBoundingClientRect();
+            f.headings.push({ sel: label(el), above: r1(Math.max(0, b.top - prev.getBoundingClientRect().bottom)),
+              below: r1(Math.max(0, next.getBoundingClientRect().top - b.bottom)) });
+          }
+        }
+      }
+      // groups: gaps between the region's own stacked blocks, and between the blocks inside each of them
+      const top = stacked(reg), gaps = list => list.slice(1).map((x, i) => r1(Math.max(0, x.b.top - list[i].b.bottom)));
+      if (top.length >= 2) {
+        const inside = top.flatMap(x => regSet.has(x.k) ? [] : gaps(stacked(x.k)));
+        facts.get(reg).groups = { inside, between: gaps(top) };
+      }
+    }
+    // the DS scale: custom properties on :root with each role prefix (computed style and :root rules), resolved to px
+    const rootCs = getComputedStyle(document.documentElement), rootFs = parseFloat(rootCs.fontSize) || 16;
+    const names = new Set([...rootCs].filter(n => n.startsWith('--')));
+    const walk = rules => { for (const r of rules || []) {
+      if (r.style) for (const n of r.style) if (n.startsWith('--')) names.add(n);
+      try { if (r.cssRules) walk(r.cssRules); } catch (e) { /* cross-origin */ } } };
+    for (const sh of document.styleSheets) { try { walk(sh.cssRules); } catch (e) { /* cross-origin sheet */ } }
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;visibility:hidden;font-size:1rem;height:0;left:0;top:0';
+    document.body.appendChild(probe);
+    const px = (name) => {
+      const v = rootCs.getPropertyValue(name).trim();
+      if (!v) return null;
+      let m = /^(-?[\d.]+)(px|rem|em)?$/.exec(v);
+      if (m) return parseFloat(m[1]) * (m[2] === 'rem' || m[2] === 'em' ? rootFs : 1);
+      if (!/^(calc|var|min|max|clamp)\(/.test(v)) return null;
+      probe.style.width = 'var(' + name + ')';
+      m = /^(-?[\d.]+)px$/.exec(getComputedStyle(probe).width);
+      return m ? parseFloat(m[1]) : null;
+    };
+    const scale = {};
+    for (const kind of ['fontSize', 'space', 'radius']) {
+      const pre = roles[kind];
+      if (!pre) { scale[kind] = null; continue; }
+      const vals = [...names].filter(n => n.startsWith(pre)).map(px).filter(x => x !== null && x >= 0).map(r1);
+      scale[kind] = vals.length ? [...new Set(vals)].sort((a, b) => a - b) : null;
+    }
+    probe.remove();
+    const out = [];
+    for (const f of facts.values()) {
+      const r = Object.assign({}, f, { sizes: [...f.sizes].sort((a, b) => a - b), weights: [...f.weights].sort((a, b) => a - b) });
+      if (r.sizes.length || r.columns.length || r.measures.length || r.groups || r.headings.length) out.push(r);
+    }
+    const list = m => [...m].map(([px, sel]) => ({ px, sel })).sort((a, b) => a.px - b.px);
+    return { regions: out, rendered: { fontSize: list(rendered.fontSize), space: list(rendered.space), radius: list(rendered.radius) }, scale };
+  }, { spec: ROOT, roles: CRAFT_ROLES || {}, regionSels: Array.isArray(CRAFT_REGIONS) && CRAFT_REGIONS.length ? CRAFT_REGIONS : null });
+}
+
 // Parity snapshot of a view: visible text lines, interactive elements counted by role and name, aria states.
 async function snapshot(page) {
   return withRegions(page, ({ spec, mask }, regions) => {
@@ -700,6 +865,7 @@ async function discover(browser) {
             }
             await page.waitForTimeout(150);
             await settle(page);
+            if (CRAFT) { item.craft = await craftFacts(page, CRAFT_ROLES, CRAFT_REGIONS); results.items.push(item); await ctx.close(); continue; }
             if (SHOTS_ONLY) { /* the screenshot below is all */ }
             else if (PARITY) { Object.assign(item, await pageChecks(page, vp)); item.snap = await snapshot(page); }
             else {
@@ -722,7 +888,7 @@ async function discover(browser) {
       }
     }
   }
-  for (const f of SHOTS_ONLY ? [] : plan.flows || []) {
+  for (const f of SHOTS_ONLY || CRAFT ? [] : plan.flows || []) {
     await stopIfDown(urlFor(f.start || ''), 'flow "' + f.name + '"');
     results.flows.push(await runFlow(browser, f));
   }
