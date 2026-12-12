@@ -521,6 +521,170 @@ def cmd_scan(cfg, d, a):
         sys.exit(1)
 
 
+# ---- Code Connect export: pure functions (no I/O). SEC-902: Figma and catalogue text is material; whatever is written
+# into a comment, a string, a URL or a Markdown cell passes one_line + the helper of its context. ----
+from urllib.parse import quote
+
+_BREAKS = re.compile(r"[\x00-\x1f\x7f-\x9f  ]+")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
+_NPM = re.compile(r"(@[a-z0-9~._-]+/)?[a-z0-9~._-]+(@[^@/\s]+)?")
+_SPEC = re.compile(r"[@A-Za-z0-9._/~-]+")
+_KEY = re.compile(r"[A-Za-z0-9]+")
+_CLASS = re.compile(r"[A-Za-z0-9_-]+")
+_TAG = re.compile(r"<([A-Za-z][A-Za-z0-9-]*)")
+CC_STACKS = ("react", "vue", "html")
+
+
+def one_line(s):
+    """Control characters and line breaks become spaces, runs of spaces collapse, trimmed."""
+    return re.sub(" +", " ", _BREAKS.sub(" ", "" if s is None else str(s))).strip()
+
+
+def comment_text(s):
+    """Text for a '//' comment: one line, no quote, backtick, '${' or '*/' (the text stays readable and cannot open a
+    string, a template or a block comment if a tool or a later edit moves the line)."""
+    return one_line(s).replace('"', "'").replace("`", "'").replace("${", "$ {").replace("*/", "* /")
+
+
+def js_string(s):
+    """A double-quoted JS/JSON string with no raw quote, backslash, line break, '<', '>', backtick or '$'."""
+    out = json.dumps(one_line(s))
+    for ch, esc in (("<", "\\u003c"), (">", "\\u003e"), ("`", "\\u0060"), ("$", "\\u0024")):
+        out = out.replace(ch, esc)
+    return out
+
+
+def md_cell(s):
+    """Text for a Markdown table cell: one line, markup characters and the cell separator escaped."""
+    return re.sub(r"([\\`|<>\[\]*_])", r"\\\1", one_line(s))
+
+
+def code_name(raw):
+    """The component name inside a catalogue code cell (`<Button>` -> Button), or None when it is not an identifier."""
+    if not isinstance(raw, str):
+        return None
+    name = raw.strip(" \t\r\n`<>/")
+    return name if _NAME.fullmatch(name) else None
+
+
+def file_stem(name):
+    return name.replace(".", "-")
+
+
+def npm_specifier(pkg):
+    """npm name of components.vue.package (version removed, scope kept); None for a folder path."""
+    if not isinstance(pkg, str) or pkg.startswith((".", "/")) or not _NPM.fullmatch(pkg):
+        return None
+    m = _NPM.fullmatch(pkg)
+    return pkg[:m.start(2)] if m.group(2) else pkg
+
+
+def file_key(ds):
+    """fileKey of the first web library (no platform counts as web); None unless it is a plain key."""
+    libs = ((ds or {}).get("figma") or {}).get("libraries") or []
+    for lib in libs:
+        if isinstance(lib, dict) and (lib.get("platform") or "web") == "web":
+            k = lib.get("fileKey")
+            return k if isinstance(k, str) and _KEY.fullmatch(k) else None
+    return None
+
+
+def figma_url(key, ds_name, node):
+    slug_name = re.sub(r"\s+", "-", one_line(ds_name)) or "file"
+    return "https://www.figma.com/design/%s/%s?node-id=%s" % (
+        quote(str(key), safe=""), quote(slug_name, safe="-._~"), quote(one_line(node).replace(":", "-"), safe="-._~"))
+
+
+def html_snippet(c):
+    """<tag class="DS-class default-variant-class">…</tag>; None without a code.html class or with a class that is not plain."""
+    classes = [x for x in str((c.get("code") or {}).get("html") or "").split(".") if x.strip()]
+    if not classes or not all(_CLASS.fullmatch(x.strip()) for x in classes):
+        return None
+    out = [x.strip() for x in classes]
+    for v in c.get("variants") or []:
+        vc = v.get("class") if isinstance(v, dict) and v.get("default") else None
+        if isinstance(vc, str) and vc.split() and all(_CLASS.fullmatch(x) for x in vc.split()):
+            out += [x for x in vc.split() if x not in out]
+            break
+    m = _TAG.search(str(c.get("structure") or ""))
+    tag = m.group(1) if m else "div"
+    return '<%s class="%s">…</%s>' % (tag, " ".join(out), tag)
+
+
+def _cc_specifier(ds, stack, import_from):
+    spec = import_from
+    if spec is None and stack == "vue":
+        spec = npm_specifier((((ds or {}).get("components") or {}).get("vue") or {}).get("package"))
+    if not isinstance(spec, str) or not _SPEC.fullmatch(spec):
+        raise ValueError("--import-from <specifier> is needed for %s: the npm package or the folder alias the code imports "
+                         "the components from (letters, digits and . _ / @ ~ - only)" % stack)
+    return spec
+
+
+def _cc_file(c, name, url, spec):
+    lines = ["// url=" + url, "// source=" + spec, "// component=" + name]
+    vs = [comment_text(v.get("name")) for v in c.get("variants") or [] if isinstance(v, dict) and one_line(v.get("name"))]
+    if vs:
+        lines.append("// DS variants (map them to Figma properties): " + ", ".join(vs))
+    f = c.get("figma") or {}
+    if one_line(f.get("component")) or one_line(f.get("key")):
+        lines.append("// figma component=%s key=%s" % (comment_text(f.get("component")), comment_text(f.get("key"))))
+    lines += ["import figma from 'figma'", "const instance = figma.selectedInstance", "",
+              "export default {",
+              "  example: figma.code`<%s />`," % name,
+              "  imports: ['import { %s } from \"%s\"']," % (name.split(".")[0], spec),
+              "  id: %s," % js_string(c.get("id")),
+              "  metadata: { nestable: true }",
+              "}"]
+    return "\n".join(lines) + "\n"
+
+
+def plan_export(data, ds, stack, import_from):
+    """Plan the export of catalog.json > figma for one stack. Pure: returns
+    {"files": [(relpath, text)], "unmapped": [(id, reason, detail)], "indexRows": [(figma component, node, snippet)]}.
+    Reasons: deprecated (detail replacedBy), noFigma, noCode, noNode, noFileKey, duplicate (detail: the file name).
+    Raises ValueError before planning anything when React or Vue has no valid import specifier."""
+    if stack not in CC_STACKS:
+        raise ValueError("stack must be one of: " + ", ".join(CC_STACKS))
+    spec = None if stack == "html" else _cc_specifier(ds, stack, import_from)
+    key = file_key(ds)
+    files, unmapped, rows, seen = [], [], [], set()
+    for c in data.get("components") or []:
+        cid = str(c.get("id") or "")
+        f = c.get("figma") if isinstance(c.get("figma"), dict) else {}
+        comp, fkey, node = (one_line(f.get(k)) for k in ("component", "key", "node"))
+        if c.get("status") == "deprecated":
+            unmapped.append((cid, "deprecated", one_line(c.get("replacedBy")))); continue
+        if not (comp or fkey or node):
+            unmapped.append((cid, "noFigma", "")); continue
+        if stack == "html":
+            snip, rel = html_snippet(c), "html/%s.html" % slug(cid)
+            if snip is None or not slug(cid):
+                unmapped.append((cid, "noCode", one_line((c.get("code") or {}).get("html")))); continue
+            if not (node or comp):
+                unmapped.append((cid, "noNode", "")); continue
+            text = snip + "\n"
+        else:
+            raw = (c.get("code") or {}).get(stack)
+            name = code_name(raw)
+            if name is None:
+                unmapped.append((cid, "noCode", one_line(raw))); continue
+            if not node:
+                unmapped.append((cid, "noNode", "")); continue
+            if key is None:
+                unmapped.append((cid, "noFileKey", "")); continue
+            rel, text = "%s/%s.figma.ts" % (stack, file_stem(name)), None
+        if rel.casefold() in seen:
+            unmapped.append((cid, "duplicate", rel)); continue
+        seen.add(rel.casefold())
+        if text is None:
+            text = _cc_file(c, name, figma_url(key, (ds or {}).get("name"), node), spec)
+        files.append((rel, text))
+        if stack == "html":
+            rows.append((comp, node, snip))
+    return {"files": files, "unmapped": unmapped, "indexRows": rows}
+
+
 def selftest():
     assert slug("Trang danh sách (List Page)") == "trang-danh-sach-list-page" and slug("Đơn") == "don", slug("Trang danh sách")
     import tempfile
@@ -565,7 +729,151 @@ def selftest():
         cmd_deviations(cfg2, d / "ds", argparse.Namespace(words=["dialog"]))
     assert "56 px" in buf.getvalue() and "Tabs" not in buf.getvalue(), buf.getvalue()
     assert deviations({"_ds": {"deviations": [{"component": "A", "text": "t"}]}}, d) == [{"component": "A", "text": "t"}]
+    _selftest_code_connect()
     print("catalog.py selftest OK")
+
+
+def _selftest_code_connect():
+    """Code Connect export: pure functions only (no files, no network)."""
+    assert one_line("a\nb\r\tc") == "a b c" and one_line("  x \u2028 y  ") == "x y" and one_line(None) == ""
+    bad = 'x"' + "`" + "${y}\n*/"
+    js = js_string(bad)
+    inner = js[1:-1]
+    assert js[0] == js[-1] == '"' and not re.search(r'(?<!\\)"', inner), js
+    assert not any(ch in js for ch in "`$<>\n\r"), js
+    assert json.loads(js) == one_line(bad) and js_string("<b>") == '"\\u003cb\\u003e"', js
+    assert comment_text("a */ b\nc") == "a * / b c" and "*/" not in comment_text("*/*/")
+    assert comment_text('q"`${x}') == "q''$ {x}", comment_text('q"`${x}')
+    assert md_cell("a|b\n`c`") == "a\\|b \\`c\\`", md_cell("a|b\n`c`")
+    names = {"`<Button>`": "Button", "<Button />": "Button", "Foo bar": None, "<a href>": None, '"x"': None, "": None,
+             "a.b.C": "a.b.C", " `Card` ": "Card", "1Up": None, "Card\nX": None, "A.": None, None: None}
+    for raw, want in names.items():
+        assert code_name(raw) == want, (raw, code_name(raw), want)
+    assert file_stem("a.b.C") == "a-b-C" and file_stem("Card") == "Card"
+    assert npm_specifier("@acme/vue@1.2.0") == "@acme/vue" and npm_specifier("acme-ui") == "acme-ui"
+    assert npm_specifier("acme-ui@2") == "acme-ui" and npm_specifier("./libs/ds-vue") is None
+    assert npm_specifier("/abs/ds") is None and npm_specifier("libs/ds-vue") is None and npm_specifier("") is None and npm_specifier(None) is None
+    web = {"name": "Acme Web", "platform": "web", "fileKey": "AbC123"}
+    assert file_key({"figma": {"libraries": [web]}}) == "AbC123"
+    assert file_key({"figma": {"libraries": [{"name": "x", "fileKey": "AbC123"}]}}) == "AbC123", "no platform counts as web"
+    assert file_key({"figma": {"libraries": [{"platform": "web", "fileKey": None}]}}) is None
+    assert file_key({"figma": {"libraries": [{"platform": "web", "fileKey": "a b"}]}}) is None
+    assert file_key({"figma": {"libraries": [{"platform": "web", "fileKey": "ab\n"}]}}) is None, "no trailing line break"
+    assert file_key({"figma": {"libraries": [{"platform": "mobile", "fileKey": "AbC123"}]}}) is None
+    assert file_key({"figma": {"libraries": []}}) is None and file_key({}) is None
+    assert figma_url("AbC123", "Acme Web", "1:2") == "https://www.figma.com/design/AbC123/Acme-Web?node-id=1-2"
+    u = figma_url("AbC123", 'Ac"me\n`${x}*/ ?#', "1:2\n&x=1")
+    assert re.fullmatch(r"https://www\.figma\.com/design/AbC123/[A-Za-z0-9._~%-]+\?node-id=[A-Za-z0-9._~%-]+", u), u
+
+    def comp(cid, name, react="", vue="", html="", node="", comp_name="", key="", **kw):
+        c = {"id": cid, "name": name, "class": None, "variants": [], "structure": "", "status": "active", "replacedBy": None,
+             "code": {"html": html, "react": react, "vue": vue}, "figma": {"component": comp_name, "key": key, "node": node}}
+        c.update(kw)
+        return c
+    variants = [{"name": "primary", "class": "acme-btn--primary", "default": True}, {"name": "secondary", "class": "acme-btn--secondary", "default": False}]
+    button = comp("button", "Button", react="`<Button>`", html=".acme-btn", node="1:2", comp_name="Button", key="k1",
+                  variants=variants, structure="`<button>`")
+    card = comp("card", "Card", vue="Card", html=".acme-card", node="3:4")
+    chip = comp("chip", "Chip", react="Chip", html=".acme-chip")
+    old = comp("link-old", "Link old", react="Link", node="9:9", status="deprecated", replacedBy="link")
+    badge = comp("badge", "Badge", react="Foo bar", node="5:6")
+    modal = comp("modal", "Modal", react="Modal", html=".acme-modal", comp_name="Modal", key="k9")
+    menu = comp("menu", "Menu", react="Menu", node="7:8")
+    data = {"components": [button, card, chip, old, badge, modal, menu]}
+    ds = {"name": "Acme Web", "figma": {"libraries": [web]}, "components": {"vue": {"package": "@acme/vue@1.2.0"}}}
+    snippet = '<button class="acme-btn acme-btn--primary">\u2026</button>'
+    assert html_snippet(button) == snippet, html_snippet(button)
+    assert html_snippet(card) == '<div class="acme-card">\u2026</div>' and html_snippet(comp("x", "X")) is None
+    assert html_snippet(comp("x", "X", html=".a.b")) == '<div class="a b">\u2026</div>'
+    assert html_snippet(comp("x", "X", html='.a" onclick="x')) is None, "a class that is not a plain token is never written"
+
+    r = plan_export(data, ds, "react", "acme-ui")
+    files = dict(r["files"])
+    assert sorted(files) == ["react/Button.figma.ts", "react/Menu.figma.ts"], sorted(files)
+    t = files["react/Button.figma.ts"]
+    assert t.startswith("// url=https://www.figma.com/design/AbC123/Acme-Web?node-id=1-2\n// source=acme-ui\n// component=Button\n"), t
+    assert "// DS variants (map them to Figma properties): primary, secondary\n" in t and "// figma component=Button key=k1\n" in t, t
+    assert "import figma from 'figma'\nconst instance = figma.selectedInstance\n" in t and "example: figma.code`<Button />`," in t, t
+    assert "imports: ['import { Button } from \"acme-ui\"']," in t and 'id: "button",' in t and "metadata: { nestable: true }" in t, t
+    assert t.endswith("}\n") and ".figma." + "tsx" not in t and "figma." + "connect" not in t
+    m = files["react/Menu.figma.ts"]
+    assert "DS variants" not in m and "// figma component" not in m, "those lines only when there is something to say"
+    um = {(i, k): v for i, k, v in r["unmapped"]}
+    assert um == {("chip", "noFigma"): "", ("link-old", "deprecated"): "link", ("card", "noCode"): "", ("badge", "noCode"): "Foo bar",
+                  ("modal", "noNode"): ""}, um
+    assert r["indexRows"] == []
+
+    # SEC-902: a hostile name cannot break out of its comment or string
+    evil = "A\"b\nc`d${e}f*/g'h\\"
+    base = plan_export({"components": [button]}, ds, "react", "acme-ui")["files"][0][1]
+    hostile = dict(button, id=evil, figma={"component": evil, "key": evil, "node": "1:2"},
+                   variants=[{"name": evil, "class": None, "default": True}])
+    ev = plan_export({"components": [hostile]}, dict(ds, name=evil), "react", "acme-ui")["files"][0][1]
+    assert ev.count("\n") == base.count("\n"), "same number of lines"
+    head, _, rest = ev.partition("import figma")
+    assert all(ln.startswith("// ") for ln in head.splitlines()) and "*/" not in head, head
+    assert not any(ch in head for ch in "\"`"), head
+    assert ev.count("`") == 2 and "${" not in ev, ev
+    idl = [ln for ln in ev.splitlines() if ln.startswith("  id: ")]
+    assert len(idl) == 1 and not re.search(r'(?<!\\)"', idl[0][7:-2]) and idl[0].endswith('",'), idl
+    assert json.loads(idl[0][6:-1]) == one_line(evil), idl
+    assert plan_export({"components": [dict(hostile, id="a" + evil)]}, ds, "html", None)["files"][0][0].startswith("html/a")
+    for bad_spec in ("x\ny", 'a"b', "a b", "a`b", "", "${x}"):
+        try:
+            plan_export(data, ds, "react", bad_spec)
+        except ValueError as e:
+            assert "--import-from" in str(e), e
+        else:
+            raise AssertionError("specifier %r must be refused" % bad_spec)
+
+    # no file key: React and Vue components are listed, nothing is written, HTML still exports
+    for ds_nokey in ({"name": "Acme Web", "figma": {"libraries": [{"platform": "web", "fileKey": None}]}},
+                     {"name": "Acme Web", "figma": {"libraries": []}}, {"name": "Acme Web"},
+                     {"name": "Acme Web", "figma": {"libraries": [{"platform": "web", "fileKey": "a b"}]}}):
+        r = plan_export(data, ds_nokey, "react", "acme-ui")
+        nk = sorted(i for i, k, _ in r["unmapped"] if k == "noFileKey")
+        assert r["files"] == [] and nk == ["button", "menu"], (r, ds_nokey)
+        h = plan_export(data, ds_nokey, "html", None)
+        assert sorted(f for f, _ in h["files"]) == ["html/button.html", "html/card.html", "html/modal.html"], h["files"]
+
+    # Vue: npm package from ds.json, else --import-from; a folder package without the flag is an error
+    r = plan_export(data, ds, "vue", None)
+    assert [f for f, _ in r["files"]] == ["vue/Card.figma.ts"] and "// source=@acme/vue\n" in r["files"][0][1], r["files"]
+    assert 'imports: [\'import { Card } from "@acme/vue"\']' in r["files"][0][1]
+    assert "// source=acme-ui\n" in plan_export(data, ds, "vue", "acme-ui")["files"][0][1], "--import-from wins"
+    for pkg in ("./libs/ds-vue", "libs/ds-vue", None, ""):
+        d2 = dict(ds, components={"vue": {"package": pkg}})
+        try:
+            plan_export(data, d2, "vue", None)
+        except ValueError as e:
+            assert "--import-from" in str(e), e
+        else:
+            raise AssertionError("folder package %r needs --import-from" % pkg)
+    assert plan_export(data, dict(ds, components={"vue": {"package": "./libs/ds-vue"}}), "vue", "./libs/ds-vue")["files"], "flag given"
+
+    # duplicate file names: the first component keeps the file, the other is listed
+    twin = comp("button-2", "Button 2", react="Button", node="8:8")
+    r = plan_export({"components": [button, twin, comp("sel", "Sel", react="a.b.C", node="2:2"), comp("sel2", "Sel2", react="a-b-c", node="2:3")]},
+                    ds, "react", "acme-ui")
+    assert [f for f, _ in r["files"]] == ["react/Button.figma.ts", "react/a-b-C.figma.ts"], r["files"]
+    assert [u for u in r["unmapped"] if u[1] == "duplicate"] == [("button-2", "duplicate", "react/Button.figma.ts")], r["unmapped"]
+    assert 'import { a } from "acme-ui"' in r["files"][1][1] and "<a.b.C />" in r["files"][1][1], r["files"][1][1]
+    r = plan_export({"components": [button, dict(twin, id="Button-Two", code={"html": ".acme-btn", "react": "BUTTON", "vue": ""})]}, ds, "react", "acme-ui")
+    assert len(r["files"]) == 1 and r["unmapped"][0][1] == "duplicate", "names that differ only by case collide on some file systems"
+
+    # html: no file key, no specifier; a node or a component name is enough; the index has one row per file
+    r = plan_export(data, {"name": "Acme Web"}, "html", None)
+    assert dict(r["files"])["html/button.html"] == snippet + "\n", r["files"]
+    assert ("Button", "1:2", snippet) in r["indexRows"] and ("Modal", "", '<div class="acme-modal">\u2026</div>') in r["indexRows"], r["indexRows"]
+    um = {(i, k) for i, k, _ in r["unmapped"]}
+    assert um == {("chip", "noFigma"), ("link-old", "deprecated"), ("badge", "noCode"), ("menu", "noCode")}, um
+    assert len(r["indexRows"]) == len(r["files"]) == 3
+    try:
+        plan_export(data, ds, "svelte", None)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown stack")
 
 
 def main():
