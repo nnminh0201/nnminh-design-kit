@@ -181,6 +181,22 @@ def critique_craft_text_checks():
     check(not bad, "review critique files: no Craft score and no percentage of items", str(bad))
 
 
+def prototype_craft_text_checks():
+    """Text checks of the craft pass in prototype/SKILL.md (step 6b; no browser)."""
+    ps = (S / "prototype/SKILL.md").read_text(encoding="utf-8")
+    check("## Step 6b" in ps, "prototype SKILL.md: step 6b")
+    sec = ps.split("## Step 6b", 1)[1].split("\n## ", 1)[0] if "## Step 6b" in ps else ""
+    check(ps.index("## Step 6b") > ps.index("## Step 6.") and ps.index("## Step 6b") < ps.index("## Step 7") if "## Step 6b" in ps else False,
+          "prototype SKILL.md: step 6b sits between step 6 and step 7")
+    check("prototype.craftPass" in sec and "false" in sec, "prototype SKILL.md: step 6b reads prototype.craftPass and handles false")
+    check("$V craft" in sec and "--screens" in sec, "prototype SKILL.md: step 6b runs $V craft on the screens of this wave")
+    check("craft.md" in sec and "tier B" in sec and "slop" in sec, "prototype SKILL.md: step 6b reads tier B and the slop table of craft.md")
+    check("edit nothing" in sec.lower() and "Unattended" in sec, "prototype SKILL.md: step 6b edits nothing and runs unattended")
+    check(re.search(r"report[^\n]*skipped", sec) is not None, "prototype SKILL.md: step 6b says a skipped pass goes in the report")
+    check("Craft" in ps.split("## Step 7", 1)[1].split("## Rules", 1)[0] and "craft.md" in ps.split("## Step 7", 1)[1].split("## Rules", 1)[0],
+          "prototype SKILL.md: step 7 report lists the Craft findings and the path of craft.md")
+
+
 def main():
     keep, browser = "--keep" in sys.argv, "--no-browser" not in sys.argv
     launches = None
@@ -216,6 +232,7 @@ def main():
         check("DESIGN.md" in (KIT / f).read_text(encoding="utf-8"), "%s mentions DESIGN.md" % f)
     craft_text_checks()
     critique_craft_text_checks()
+    prototype_craft_text_checks()
 
     d = Path(tempfile.mkdtemp(prefix="kit-e2e-"))
     print("project:", d)

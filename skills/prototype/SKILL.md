@@ -171,6 +171,16 @@ Run `validate` for the screens, states and flows of this wave (`V=<kit>/skills/v
 - Step 3b ran: `python3 $V snap --app <id> --name <name> --tag after --screens <ids>`, then `python3 $V changes --app <id> --name <name> --note <id>="<one line: what changed>"` for each screen that changed. Read `before-after.md`: each changed row is something the request asked for, or a defect to fix. Never run `baseline` for this; accepting a baseline stays with `validate` and a human.
 - Open every main state in the flow: empty, error, loading, and edge data (long names, many items, none, a missing image). The request rarely names them; build them with DS components (empty and error patterns from the catalogue) and list the ones you could not build. Which states and which edge data: `references/states-and-edge-data.md` (S- and D-codes). A screen that adds animation: `<kit>/skills/review/references/motion.md`. A screen of a listed type (sign-in, form, table, settings, dialog…): its checklist from `<kit>/skills/review/references/screens/index.md`; build every Must item or list it as left out.
 
+## Step 6b. Craft pass
+
+One bounded, read-only look at the visual craft of this wave's screens, after step 6 passes. Reason: `validate` finds what is broken; this finds what is merely rough (type steps, alignment, line length, hierarchy) before the user sees it. Unattended runs do it too, because it only reads. Edit nothing: the pass writes findings, and the user picks what to fix.
+
+- `kit.config.json > prototype.craftPass` (`python3 <kit>/scripts/kitconf.py` prints the merged value; default `true`). `false` → skip the pass and put one line in the report saying it was skipped because `prototype.craftPass` is `false`.
+- Otherwise: `python3 $V craft --app <id> --screens <ids of this wave>` (the screens of step 6; no plan yet, use the scratch plan of step 6). It measures tier A and prints three lines at most; it writes no baseline and changes nothing.
+- Read tier B and the AI slop signs table of `<kit>/skills/review/references/craft.md` and go through them for the same screens, one status per item. CR-08 and CR-09 come from the step 6 report; never measure them again, and never repeat another check of step 6.
+- Write the findings under the report heading "Craft": `CR` code, screen, status, one line, and the fix in DS components and tokens as `craft.md` words it. A finding never asks for a colour, font, radius or value outside the DS, and never changes a `must` or `should` level or adds a rule. Severity follows `craft.md` ("Status and severity").
+- One pass. After the user picks fixes, `prototype` makes them in a new round (steps 3 to 6); this step does not run again by itself and does not loop.
+
 ## Step 7. Save and report
 
 - Save the files. Add an entry to `paths.changelog` (date, app, screens, DS version, tests). Open a PR only if the user asks, following the project's own branch and PR rules (`rules.py list --skill pr`); never merge.
@@ -184,6 +194,7 @@ Run `validate` for the screens, states and flows of this wave (`V=<kit>/skills/v
   - mock parts; open questions; deviations from the DS and intentional deviations kept from `rules.md`;
   - warnings (version label mismatch, unattended defaults);
   - step 3b ran: the path of `before-after.md` and how many screens changed (the reviewer fills its "Intended?" column);
+  - Craft (step 6b): the findings with their `CR` codes, or the one line that the pass was skipped; the path of the checklist `<kit>/skills/review/references/craft.md` and of the measure report folder that `validation.py craft` printed;
   - one or two closing lines: what was left out by the build ladder (step 3), what was not checked, and the risks the user should know.
 
 ## Rules
