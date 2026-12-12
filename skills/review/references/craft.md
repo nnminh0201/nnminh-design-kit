@@ -1,6 +1,7 @@
 # Craft checklist (visual craft inside the DS)
 
-Drawn from Butterick's *Practical Typography*, Laws of UX, WCAG 2.2 (W3C), the impeccable skill (`pbakaus/impeccable`, Apache-2.0, commit `66b4191`) and Wathan and Schoger, "7 Practical Tips for Cheating at Design"; every idea rewritten in kit words for prototypes built with a DS. Credit and licence check: [NOTICE](NOTICE).
+Drawn from Butterick's *Practical Typography*, Laws of UX, WCAG 2.2 (W3C), the impeccable skill (`pbakaus/impeccable`, Apache-2.0, commit `66b4191`) and Wathan and Schoger, "7 Practical Tips for Cheating at Design"; ideas rewritten in kit words for prototypes built with a DS (short phrases may echo a source). Credit and licence check: [NOTICE](NOTICE).
+Attributions to Wathan and Schoger (CR-22, CR-23, CR-24, CR-27, CR-29) follow the principle names in the design spec and have not been checked against the article text.
 Read it in the critique mode of `review` ([critique.md](critique.md), with [heuristics-rubric.md](heuristics-rubric.md)) and in the craft pass of `prototype`. The measure for tier A is `validation.py craft` of `validate`.
 Craft judges hierarchy, spacing, alignment, density and typography **inside the DS**: every fix is made of DS components and tokens. Craft never proposes a colour, font, radius, shadow or value the DS does not have, and it never edits the app. When the right fix needs a step the DS lacks, write that the DS has no such step and leave the decision to the DS owner.
 
@@ -23,11 +24,12 @@ Craft judges hierarchy, spacing, alignment, density and typography **inside the 
 | CR-09 | Touch targets | read, not measured | result of `validate` and `A11Y-902` |
 
 How to read the script report:
+- A measured row becomes a status in `validation.py` (`_craft_row`): Pass when every check passes, Partly when some fail, Missing when all fail, N/A when there is nothing to measure.
 - A region is a landmark, `section`, `dialog`, a DS card root or a direct child of the content root (`ds.json > craft.regions` replaces that list). Hidden, zero-size and off-canvas elements add nothing.
-- A row with nothing to check is **N/A**, never Pass (an empty view, a region with no text). Without a browser, every tier A row is **Can't tell**.
+- A row with nothing to check is **N/A**, never Pass (a region with no text). An empty view gives N/A on CR-01 to CR-06 and Can't tell on CR-07 (nothing rendered to compare with the scale). Without a browser, every tier A row is **Can't tell**.
 - CR-04 counts only text blocks of two lines or more; a label, a button or a one-line text is no measure. The 45 to 90 range follows Butterick ("Typography in ten minutes"); Impeccable's floor asks for a tighter body measure, so a DS can set its own in `ds.json > craft.measure`.
 - CR-05 compares the median gap inside a group with the median gap between groups (Law of Proximity, see CR-20).
-- CR-06 follows the Impeccable craft floor: more space above a heading than below it, so the heading belongs to what follows. A heading with no previous sibling gives no CR-06 fact.
+- CR-06 follows the Impeccable craft floor (`craft-floor.md`): a heading sits closer to the text it introduces than to the text before it, so it belongs to what follows. A heading with no previous sibling gives no CR-06 fact.
 - On a flat page where `<main>` holds `h1` and `p` directly, each element becomes its own region, so CR-01 and CR-02 cannot fail there: they are N/A or Pass, never a fail. Judge the type steps of such a page by eye under CR-23.
 - The Where and Worst text of the script report is English, whatever the project language; quote it as it is.
 - CR-07 sees values set at run time, which the static scan cannot see. The script writes **Deviates from the DS** for it: that is a DS deviation, not a craft failure. Offer the audit mode; the fix is the audit's token mapping. A kind whose role is missing in `tokens.roles` is Can't tell, with the role named.
@@ -52,23 +54,23 @@ Judge these by eye on the rendered screen, one status each. Each item names its 
 ### CR-22 One focal point per region
 - **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design" (hierarchy); Impeccable, critique rubric (one primary element, a few secondary, the rest quiet).
 - **How to check:** squint test: in each region, can you point at the one thing that leads in under a second?
-- **Fail signs:** a row of identical blocks with nothing leading; two elements of the same size and weight competing for first look; a page built only from same-size icon, heading and text cards.
+- **Fail signs:** a row of identical blocks with nothing leading; two elements of the same size and weight competing for first look; a page built only from identical cards, each with an icon, a title and a line of text.
 - **Fix with DS components:** give the lead element the DS heading or display type role and the others the body or caption role; use the DS emphasis variant of the component (a featured card variant) only where the DS has one.
 
 ### CR-23 Visual hierarchy
-- **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design" (hierarchy through weight and colour, not size alone); Impeccable, hierarchy (typeset: heading, body, label and metadata roles tell apart at a glance).
+- **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design"; Impeccable, hierarchy (typeset: heading, body, label and metadata roles tell apart at a glance).
 - **How to check:** order the elements by importance, then by how loud they look (size, weight, colour). The two orders match. Adjacent roles are not so close that they read as one.
 - **Fail signs:** everything at one weight; a label louder than the value it names; a small eyebrow or kicker above every heading; two text roles one step apart doing different jobs.
 - **Fix with DS components:** the DS type roles (`--acme-font-size-*`, `--acme-font-weight-*`) and text colour tokens in their documented order; drop a decorative label rather than add a new size.
 
 ### CR-24 Spacing rhythm
-- **Source:** Impeccable, spatial (layout: a documented spacing scale, tight and generous intervals in deliberate contrast); Wathan and Schoger (space as a grouping tool).
-- **How to check:** list the gaps you see. They come from few repeated steps of the DS space scale, with clear tight and generous steps.
-- **Fail signs:** one gap value repeated until everything has equal weight; many near-equal gaps (12, 14, 16) that look like one step; gaps CR-07 reports off the scale.
+- **Source:** Impeccable, spatial (`layout.md`: a documented spacing scale, gaps that vary on purpose); Wathan and Schoger, "7 Practical Tips for Cheating at Design".
+- **How to check:** list the gaps you see. They come from few repeated steps of the DS space scale, with clear small and large steps.
+- **Fail signs:** the same gap everywhere, so nothing groups or separates; many near-equal gaps (12, 14, 16) that look like one step; gaps CR-07 reports off the scale.
 - **Fix with DS components:** two or three DS space tokens used by role (inside a group, between groups, between sections); DS layout components with built-in gaps.
 
 ### CR-25 Density
-- **Source:** Impeccable, spatial (layout: density fits use frequency and decision complexity); kit rule `DEN-901` (one density level per app).
+- **Source:** Impeccable, spatial (`layout.md`: density fits use frequency and decision complexity); kit rule `DEN-901` (one density level per app).
 - **How to check:** compare regions with the same role (two tables, two forms, two card lists). Same role, same density: row height, padding, gaps.
 - **Fail signs:** a compact table beside a roomy one of the same kind; a form whose sections switch padding; a dialog denser than the page it serves.
 - **Fix with DS components:** the DS density level the app uses (`ds.json > theming.density`) for every region of that role; the component's own density variant, never a hand-set padding.
@@ -92,7 +94,7 @@ Judge these by eye on the rendered screen, one status each. Each item names its 
 - **Fix with DS components:** the one DS component for each role (`acme-badge`, `acme-link`, `acme-card`) with its documented variants.
 
 ### CR-29 De-emphasise with a quieter token
-- **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design" (de-emphasise instead of shrinking).
+- **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design".
 - **How to check:** secondary text (meta lines, help text, captions) is quieter through colour or weight from the DS, not only through a smaller size.
 - **Fail signs:** a tiny font for every secondary line; small text that is hard to read while still competing in colour; a size below the DS caption role.
 - **Fix with DS components:** the DS secondary or muted text colour token and the DS caption role; keep the size on the scale.
@@ -104,15 +106,15 @@ Judge these by eye on the rendered screen, one status each. Each item names its 
 - **Fix with DS components:** the DS body text role with its line-height token; left alignment; keep all caps for short labels where the DS defines it.
 
 ### CR-31 An icon earns its place
-- **Source:** Impeccable, AI slop signs (craft floor: glyph or emoji icons); WCAG 2.2 SC 1.1.1 Non-text Content (decorative content is hidden from assistive tech).
+- **Source:** Impeccable, AI slop signs (`craft-floor.md`: glyph or emoji icons); WCAG 2.2 SC 1.1.1 Non-text Content (decorative content is hidden from assistive tech).
 - **How to check:** every icon carries meaning (status, action, type) or sits next to a label that does. A decorative icon is hidden from assistive tech; an icon-only button has an accessible name.
 - **Fail signs:** an icon beside every heading or list item that adds nothing; emoji or text glyphs used as icons; icons of mixed sets or stroke weights.
 - **Fix with DS components:** the DS icon set and icon component; remove the decorative icon or mark it hidden; use the DS icon button with a label.
 
 ### CR-32 Decoration carries meaning
-- **Source:** Impeccable, AI slop signs (craft floor: gradient text, glow halos, glass as decoration, side stripes, ornamental numbers and chrome).
+- **Source:** Impeccable, AI slop signs (`craft-floor.md`: gradient text, glow halos, glass as decoration, one-sided accent bars, ornamental numbers and chrome).
 - **How to check:** each gradient, glow, shadow, tint and accent colour on the screen tells something (state, elevation, selection, category). If you remove it and nothing is lost, it is decoration.
-- **Fail signs:** gradient or glow on many elements; a coloured stripe down one side of every card; shadows on everything; section numbers with no sequence; charts or rings that stand in for content.
+- **Fail signs:** gradient or glow on many elements; an accent bar on one edge of every card; shadows on everything; section numbers with no sequence; charts or rings that fill the place of real content.
 - **Fix with DS components:** the DS elevation and colour tokens only where they carry meaning (the DS selected or status variants); remove the rest. Never add a gradient, glow or shadow the DS does not define.
 
 ## Tier C. Project taste
@@ -132,13 +134,13 @@ Signs that a screen was assembled from defaults, from the Impeccable lists (craf
 |---|---|---|
 | Everything at one weight, nothing stands out | CR-22, CR-23, CR-02 | Squint: no element leads; one weight token across the region |
 | Card inside card | CR-21 | A DS card or bordered box whose content is another one |
-| Same-size icon, heading and text cards as the page structure | CR-22, CR-28 | A grid of identical blocks where the content is not equivalent |
+| Page structure made of identical icon, title and text cards | CR-22, CR-28 | A grid of identical blocks where the content is not equivalent |
 | Decorative icon with no meaning, emoji or glyph as icon | CR-31 | An icon beside every heading or item; remove it and nothing is lost |
 | Gradient, glow or glass applied everywhere | CR-32 | Gradient text, halo shadows, blurred panels on many elements |
-| A coloured stripe down one side of a box | CR-32 | A one-sided border or inset bar on cards or alerts with no state behind it |
+| An accent bar on one edge of a box | CR-32 | A one-sided border or inset bar on cards or alerts with no state behind it |
 | A small kicker or eyebrow above every heading | CR-23 | A label above each section title that repeats or adds nothing |
 | Section numbers with no sequence | CR-32 | 01, 02, 03 on sections a user can read in any order |
-| Charts, rings or soft boxes standing in for content | CR-32 | A sparkline or progress ring with no real value behind it |
+| Charts, rings or soft boxes that fill the place of real content | CR-32 | A sparkline or progress ring with no real value behind it |
 | Everything centred | CR-03, CR-30 | Centred paragraphs, forms and lists; left edges that do not line up |
 | Equal-looking buttons | CR-27 | Two or more actions in one region with the same variant |
 | Spacing that is the same everywhere | CR-05, CR-24 | One gap value between every element; groups do not separate |
