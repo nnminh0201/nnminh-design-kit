@@ -121,6 +121,45 @@ def write(p, text):
     p.write_text(text, encoding="utf-8")
 
 
+CRAFT_B_LABELS = ("**Source:**", "**How to check:**", "**Fail signs:**", "**Fix with DS components:**")
+IMPECCABLE_COMMIT = "66b4191885c0b9bbda07247e85fc13d55e624470"
+
+
+def craft_text_checks():
+    """Text checks of skills/review/references/craft.md and its NOTICE (no browser)."""
+    cm, nt = S / "review/references/craft.md", S / "review/references/NOTICE"
+    check(cm.is_file(), "review: references/craft.md exists")
+    text = cm.read_text(encoding="utf-8")
+    lines = text.split("\n")
+    want = ["CR-%02d" % i for i in range(1, 10)] + ["CR-%02d" % i for i in range(20, 33)]
+    keys = [m.group(1) for ln in lines for m in [re.match(r"^\| (CR-\d\d) \|", ln) or re.match(r"^### (CR-\d\d)\b", ln)] if m]
+    check(sorted(keys) == sorted(want), "craft.md: CR-01..CR-09 and CR-20..CR-32 each once as a row key", str(keys))
+    out = run([PY, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import validation; print(','.join(validation.CRAFT_CODES))",
+               S / "validate/scripts"], KIT)
+    codes = out.strip().splitlines()[-1].split(",")
+    yes = [c[1] for c in (re.split(r"\s*\|\s*", ln.strip()) for ln in lines if re.match(r"^\| CR-0\d \|", ln)) if c[3] == "yes"]
+    check(yes == codes, "craft.md: the tier A rows marked yes are exactly validation.CRAFT_CODES", str(yes) + " vs " + str(codes))
+    blocks = re.split(r"\n(?=#{2,3} )", text)
+    tb = [b for b in blocks if re.match(r"### CR-(2\d|3[0-2])\b", b)]
+    check(len(tb) == 13 and all(all(lb in b for lb in CRAFT_B_LABELS) for b in tb),
+          "craft.md: every tier B item has Source, How to check, Fail signs and Fix with DS components",
+          "\n".join(b.split("\n")[0] for b in tb if not all(lb in b for lb in CRAFT_B_LABELS)))
+    slop = [b for b in blocks if b.startswith("## AI slop signs")]
+    rows = [re.split(r"\s*\|\s*", ln.strip())[1:-1] for ln in (slop[0].split("\n") if slop else [])
+            if ln.startswith("| ") and not ln.startswith("| Sign") and not ln.startswith("|---")]
+    used = [c for r in rows for c in re.findall(r"CR-\d\d", r[1] if len(r) > 1 else "")]
+    check(bool(rows) and all(re.search(r"CR-\d\d", r[1]) for r in rows) and set(used) <= set(want),
+          "craft.md: the AI slop signs table maps every sign to CR codes that are defined", str(rows))
+    long_q = [ln for ln in lines if sum(len(q.split()) for q in re.findall(r"\"([^\"]*)\"|“([^”]*)”", ln)
+                                        for q in [q[0] or q[1]]) > 25]
+    check(not long_q, "craft.md: no line quotes more than 25 words", "\n".join(long_q))
+    check(nt.is_file(), "review: references/NOTICE exists")
+    ntext = nt.read_text(encoding="utf-8")
+    miss = [s for s in (IMPECCABLE_COMMIT, "Butterick", "Practical Typography", "Laws of UX", "WCAG 2.2", "Impeccable",
+                        "Apache-2.0", "Wathan", "Schoger", "7 Practical Tips for Cheating at Design") if s not in ntext]
+    check(not miss, "review NOTICE: the Impeccable commit and every craft source", str(miss))
+
+
 def main():
     keep, browser = "--keep" in sys.argv, "--no-browser" not in sys.argv
     launches = None
@@ -154,6 +193,7 @@ def main():
     for f in ("templates/CLAUDE.md", "skills/context/SKILL.md", "skills/explore/SKILL.md", "skills/prototype/SKILL.md",
               "skills/mockup/SKILL.md", "skills/document/SKILL.md", "skills/sync/SKILL.md", "skills/review/SKILL.md"):
         check("DESIGN.md" in (KIT / f).read_text(encoding="utf-8"), "%s mentions DESIGN.md" % f)
+    craft_text_checks()
 
     d = Path(tempfile.mkdtemp(prefix="kit-e2e-"))
     print("project:", d)

@@ -1,0 +1,33 @@
+Third-party sources of craft.md (skills/review/references)
+
+craft.md rewrites ideas from the sources below in the kit's own words. It names
+the principle and the source for each item and quotes no more than one short
+sentence. No text, image or file of these sources is copied into the kit, and no
+outside skill is vendored or enabled.
+
+| Source | Use | Licence check |
+|---|---|---|
+| Butterick, Practical Typography (free to read) | CR-04, CR-30 | Not licensed for reuse: ideas only, paraphrased, cited by page title ("Typography in ten minutes", "Summary of key rules") |
+| Laws of UX | CR-20, CR-21, CR-26, CR-28, reader note | Principle names and paraphrase only (Law of Proximity, Law of Common Region, Hick's Law, Law of Similarity, Aesthetic-Usability Effect) |
+| WCAG 2.2 (W3C) | CR-08, CR-09, CR-31 | Criterion numbers and names only (SC 1.4.3 Contrast (Minimum), SC 2.5.8 Target Size (Minimum), SC 1.1.1 Non-text Content) |
+| Impeccable (pbakaus/impeccable, Apache-2.0) | CR-06 note, CR-20 to CR-25, CR-27, CR-30 to CR-32, AI slop signs | See below |
+| Wathan and Schoger, "7 Practical Tips for Cheating at Design" | CR-22, CR-23, CR-24, CR-27, CR-29 | Free article: ideas only |
+
+Impeccable
+  Repository: https://github.com/pbakaus/impeccable
+  Read at commit: 66b4191885c0b9bbda07247e85fc13d55e624470
+  Licence: Apache License 2.0 (the repository LICENSE covers the whole tree).
+  The repository NOTICE.md names exceptions: skill/reference/ios.md and
+  skill/reference/android.md (MIT, from another author), the browser extension
+  fonts (SIL OFL 1.1) and extension/walks/consent-rules.js (MPL-2.0). None of
+  those is used. The files used carry no per-file licence header, so the check
+  is at repository level plus the exception list.
+  Files used: skill/reference/typeset.md, skill/reference/layout.md,
+  skill/reference/craft-floor.md, skill/reference/critique-rubric.md,
+  skill/SKILL.src.md (read; at this commit it sends slop checks to
+  craft-floor.md) and skill/agents/impeccable-finish-reviewer.md.
+  Changes: ideas rewritten and shortened for prototypes built with a design
+  system; thresholds, commands and wording are the kit's own.
+
+Not used: Refactoring UI (book), Universal Principles of Design, taste-skill,
+ui-ux-pro-max, frontend-design. No PDF or reposted copy of a paid book.
