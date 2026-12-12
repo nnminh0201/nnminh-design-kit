@@ -4,6 +4,7 @@
 Commands:
   design.py init      Write DESIGN.md (<paths.design>) with its sections and generated index, in the project language.
                       Never overwrites: an existing file is kept.
+                      The dos section starts with five default lines marked (observed: kit default).
   design.py update    Rewrite the generated index between <!-- kit:design:begin --> and <!-- kit:design:end -->
                       from the DS profile(s), catalogue and rules. Nothing else in the file changes. Idempotent.
                       No markers: ERROR (exit 1), add the two marker lines first.
@@ -127,11 +128,18 @@ def _profile_index(cfg, rules, rel, apps, values=None, details=True, must_note=N
     return out
 
 
+def dos_defaults(cfg):
+    """The five default dos of a new DESIGN.md, one list line each, marked (observed: kit default): nobody confirmed them yet."""
+    return ["- " + t(cfg, "context.design.dos.%d" % i) for i in range(1, 6)]
+
+
 def skeleton(cfg):
     """DESIGN.md of a new project: title, intro, the seven sections with their anchors and prompts, the generated index."""
     L = [t(cfg, "context.design.title"), "", t(cfg, "context.design.intro"), ""]
     for k in KEYS:
         fill = t(cfg, "context.design.fill." + k, cols=t(cfg, "context.design.refCols")) if k == "references" else t(cfg, "context.design.fill." + k)
+        if k == "dos":
+            fill += "\n\n" + "\n".join(dos_defaults(cfg))
         L += ["## " + t(cfg, "context.design.h." + k), "<!-- kit:design:section %s -->" % k, "", fill, ""]
     L += ["## " + t(cfg, "context.design.h.index"), "", t(cfg, "context.design.generated"), "", BEGIN, index_block(cfg), END, ""]
     return "\n".join(L)
@@ -748,7 +756,7 @@ def selftest():
     s4 = s4.replace("<!-- kit:design:section dos -->", "<!-- kit:design:section dos -->\n\nOne primary button per view (observed: PRD).\n\n## Sub heading\n\nMore (observed: app).")
     p4 = parse(s4)
     assert p4["thesis"]["confirmed"] == {"by": "Mai Tran", "on": "2026-12-06"} and p4["feel"]["confirmed"] is None, p4["thesis"]
-    assert p4["dos"]["observed"] == 2 and "## Sub heading" in p4["dos"]["body"] and p4["references"]["body"].count("|") >= 7, p4["dos"]
+    assert p4["dos"]["observed"] == 2 + 5 and "## Sub heading" in p4["dos"]["body"] and p4["references"]["body"].count("|") >= 7, p4["dos"]
     assert BEGIN not in p4["references"]["body"] and "feel" not in parse(s.replace("<!-- kit:design:section feel -->", "")), "no anchor, no key"
     # two profiles: one sub-section each; the language of the project decides the text
     (d / "ds" / "mob").mkdir()
@@ -769,6 +777,7 @@ def selftest():
     selftest_check()
     selftest_draft()
     selftest_pack()
+    selftest_dos()
     print("design.py selftest OK")
 
 
@@ -780,7 +789,7 @@ def selftest_check():
     _quiet(init, cfg)
     errs, warns, notes = check(cfg)
     assert errs == [] and any("7" in n and "confirm" in n.lower() for n in notes), (errs, notes)
-    assert not any("observed" in n for n in notes), "the (observed: ...) in a prompt is not an observed item"
+    assert [n for n in notes if "observed" in n] == [t(cfg, "context.design.check.observed", n=5)], "the prompts' (observed: ...) is not an item; the 5 kit defaults are"
     assert len([w for w in warns if "<!-- fill:" in w or "fill" in w.lower()]) >= 6, warns   # prompts left, per section
     # confirm: written under the anchor, replaced (one line per section), validated
     confirm(cfg, "thesis", "Lan", "2026-12-06")
@@ -817,7 +826,7 @@ def selftest_check():
     errs, warns, _ = check(cfg)
     assert errs == [] and any("50" in x for x in warns), "above 50 KB is a warning"
     f.write_text(txt.replace("<!-- kit:design:section dos -->", "<!-- kit:design:section dos -->\n\nA (observed: PRD). B (observed: app).\n"))
-    assert any("2" in n and "observed" in n for n in check(cfg)[2])
+    assert any("7" in n and "observed" in n for n in check(cfg)[2])   # 2 written here + the 5 kit defaults
     # missing anchor / markers are errors
     _quiet(update, cfg)
     f.write_text(txt.replace("<!-- kit:design:section dos -->\n", ""))
@@ -853,6 +862,46 @@ def selftest_check():
     assert "feel" in out and parse(f.read_text())["feel"]["confirmed"]["by"] == "Mai", out
     f.unlink()
     assert check(cr) == ([], [], [t(cr, "context.design.check.missing")])
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def selftest_dos():
+    """The five default dos of a new DESIGN.md: seeded as observed, kept out of an existing file, counted, dropped from a package."""
+    import shutil
+    d, cfg = _fixture()
+    f = design_path(cfg)
+    n = 5
+    _quiet(init, cfg)
+    s = f.read_text()
+    p = parse(s)
+    assert p["dos"]["observed"] == n and p["dos"]["prompts"] == 1, p["dos"]
+    lines = [x for x in p["dos"]["body"].split("\n") if x.startswith("- ")]
+    assert lines == dos_defaults(cfg) and len(lines) == n and all(x.endswith("(observed: kit default)") for x in lines), lines
+    assert p["dos"]["body"].index(PROMPT) < p["dos"]["body"].index(lines[0]), "under the prompt"
+    # init never touches an existing file: one made before this change (no defaults) stays byte-identical
+    old = s.replace("\n".join(lines), "").replace("\n\n\n", "\n\n")
+    assert "(observed: kit default)" not in old
+    f.write_text(old)
+    _, out = _quiet(init, cfg)
+    assert out.startswith("Kept (already there)") and f.read_text() == old, out
+    f.write_text(s)
+    # check: the NOTE counts the five
+    notes = check(cfg)[2]
+    assert t(cfg, "context.design.check.observed", n=n) in notes, notes
+    # pack with dos confirmed drops all five and says so
+    confirm(cfg, "dos", "Lan", "2026-12-06")
+    r, printed = _quiet(pack, cfg, None, d / "pkg" / "DESIGN.md", False)
+    out = (d / "pkg" / "DESIGN.md").read_text()
+    assert r["packed"] and r["sections"] == ["dos"] and r["observed_dropped"] == n and len(r["observed_items"]) == n, r
+    assert "(observed:" not in out and "kit default" not in out and "<!--" not in out, out
+    # the texts: five keys per language, same keys, Vietnamese really translated, the marker literal in both
+    for i in range(1, n + 1):
+        k = "context.design.dos.%d" % i
+        en, vi = t("en", k), t("vi", k)
+        assert k not in (en, vi) and en != vi and en.endswith("(observed: kit default)") and vi.endswith("(observed: kit default)"), (k, en, vi)
+    for lang in ("en", "vi"):
+        sk = skeleton(dict(cfg, language=lang))
+        assert "context.design" not in sk and parse(sk)["dos"]["observed"] == n, lang
     shutil.rmtree(d, ignore_errors=True)
 
 
@@ -954,7 +1003,7 @@ def selftest_pack():
     before = f.read_text()
     r, printed = _quiet(pack, cfg, "web", out, True)
     s = out.read_text()
-    assert r["packed"] is True and r["sections"] == ["thesis", "dos"] and "composition" in r["left_out"] and r["observed_dropped"] == 1, r
+    assert r["packed"] is True and r["sections"] == ["thesis", "dos"] and "composition" in r["left_out"] and r["observed_dropped"] == 1 + 5, r   # 1 written here + the 5 kit defaults
     assert "(observed:" not in s and "<!--" not in s and "#0066ff" in s and r["unresolved"] == ["--a-bg-typo"], (r, s)
     assert "tokens.json" in s and BEGIN not in s and END not in s and "Secret draft" not in s and "Tables are dense" not in s, s
     assert "One primary button per view." in s and "over two lines" not in s, s
@@ -1011,7 +1060,7 @@ def selftest_pack():
     confirm(cfg, "feel", "Lan", "2026-12-06")
     r, _ = _quiet(pack, cfg, "web", out, False)
     s = out.read_text()
-    assert r["sections"] == ["feel", "thesis", "dos"] and r["observed_dropped"] == 3 and "Calm (" not in s and "Quiet" not in s, (r, s)
+    assert r["sections"] == ["feel", "thesis", "dos"] and r["observed_dropped"] == 3 + 5 and "Calm (" not in s and "Quiet" not in s, (r, s)
     assert "## " + t(cfg, "context.design.h.feel") in s, s
     # references confirmed: a row with Figma is kept (Screen | Figma | Shows), a row without is dropped
     rows = ("| Screen | App | Route | Figma | Capture | Shows |\n|---|---|---|---|---|---|\n"
@@ -1047,7 +1096,7 @@ def selftest_pack():
     confirm(cfg, "patterns", "Lan", "2026-12-06")
     r, _ = _quiet(pack, cfg, "web", out, False)
     s = out.read_text()
-    assert "patterns" in r["sections"] and r["observed_dropped"] == 7, r
+    assert "patterns" in r["sections"] and r["observed_dropped"] == 7 + 5, r   # + the 5 kit defaults of dos
     for gone in ("Tables are dense", "sorted by", "Buttons are flat", "on hover", "A paragraph that", "ends here", "Spacing",
                  "Grid of 8", "Gap rule", "LEAKED", "--a-num-sp-8"):
         assert gone not in s, (gone, s)
@@ -1057,11 +1106,11 @@ def selftest_pack():
     items = [x for x in r["observed_items"] if x[0] == "patterns"]
     assert [x[1][:18] for x in items] == ["- Tables are dense", "- Buttons are flat", "A paragraph that s", "### Spacing (obser"], items
     assert all(len(x[1]) <= 61 for x in r["observed_items"]) and ("feel", "Calm (observed: PRD). Quiet (observed: app).") in r["observed_items"], r
-    assert len(r["observed_items"]) == 6 and r["observed_dropped"] == 7, r
+    assert len(r["observed_items"]) == 6 + 5 and r["observed_dropped"] == 7 + 5, r
     rep = pack_report(cfg, r, out)
     named = [x for x in rep if x.startswith("WARN: ") and t(cfg, "context.design.pack.observedItem", sec="patterns", text="").split("{")[0][:20] in x]
     assert sum(1 for x in rep if "patterns" in x and "Tables are dense" in x) == 1 and sum("### Spacing" in x for x in rep) == 1, rep
-    assert len([x for x in rep if x.startswith("WARN: ")]) == len(r["left_out"]) + len(r["refs_dropped"]) + len(r["unresolved"]) + 6, rep
+    assert len([x for x in rep if x.startswith("WARN: ")]) == len(r["left_out"]) + len(r["refs_dropped"]) + len(r["unresolved"]) + 6 + 5, rep
     # references: a non-Figma URL in the Figma cell is dropped; a Markdown link to Figma is kept
     rows2 = ("| Screen | App | Route | Figma | Capture | Shows |\n|---|---|---|---|---|---|\n"
              "| Shot | web | /s | https://cdn.example.com/shots/a.png |  | a shot |\n"

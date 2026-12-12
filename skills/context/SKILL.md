@@ -79,7 +79,7 @@ The file at the project root (`paths.design`, default `DESIGN.md`) tells the age
 
 Set up:
 
-1. `python3 $G init`. It never overwrites an existing file.
+1. `python3 $G init`. It never overwrites an existing file. `init` seeds five default `dos` marked `(observed: kit default)`; delete or confirm them.
 2. `python3 $G draft` prints the material: context files, approved and implemented decisions, the chosen direction of each exploration, the validated screens per app, the sections now in the file. It writes nothing.
 3. Draft sections 1–7 from that material. Mark every inference `(observed: <source>)`. Pick 3–6 reference screens that passed `validate` or were chosen in `explore`.
 4. The designer reviews each section. When they say yes to one: `python3 $G confirm <key> --by "<name>"` with the name as they gave it; never "team" or your own name. Only a human confirms.

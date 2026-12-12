@@ -52,6 +52,7 @@ SELFTESTS = [
     [PY, S / "define/scripts/extract_rules.py", "--selftest"],
     [PY, S / "context/scripts/design.py", "--selftest"],
     [PY, S / "context/scripts/context.py", "--selftest"],
+    [PY, S / "explore/scripts/explore.py", "--selftest"],
     ["node", S / "annotate/scripts/capture.js", "--selftest"],
     [PY, S / "mockup/scripts/spec_audit.py", "--selftest"],
     ["node", S / "mockup/scripts/audit_selftest.js"],
@@ -121,6 +122,87 @@ def write(p, text):
     p.write_text(text, encoding="utf-8")
 
 
+CRAFT_B_LABELS = ("**Source:**", "**How to check:**", "**Fail signs:**", "**Fix with DS components:**")
+IMPECCABLE_COMMIT = "66b4191885c0b9bbda07247e85fc13d55e624470"
+
+
+def craft_text_checks():
+    """Text checks of skills/review/references/craft.md and its NOTICE (no browser)."""
+    cm, nt = S / "review/references/craft.md", S / "review/references/NOTICE"
+    check(cm.is_file(), "review: references/craft.md exists")
+    text = cm.read_text(encoding="utf-8")
+    lines = text.split("\n")
+    want = ["CR-%02d" % i for i in range(1, 10)] + ["CR-%02d" % i for i in range(20, 33)]
+    keys = [m.group(1) for ln in lines for m in [re.match(r"^\| (CR-\d\d) \|", ln) or re.match(r"^### (CR-\d\d)\b", ln)] if m]
+    check(sorted(keys) == sorted(want), "craft.md: CR-01..CR-09 and CR-20..CR-32 each once as a row key", str(keys))
+    out = run([PY, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import validation; print(','.join(validation.CRAFT_CODES))",
+               S / "validate/scripts"], KIT)
+    codes = out.strip().splitlines()[-1].split(",")
+    yes = [c[1] for c in (re.split(r"\s*\|\s*", ln.strip()) for ln in lines if re.match(r"^\| CR-0\d \|", ln)) if c[3] == "yes"]
+    check(yes == codes, "craft.md: the tier A rows marked yes are exactly validation.CRAFT_CODES", str(yes) + " vs " + str(codes))
+    blocks = re.split(r"\n(?=#{2,3} )", text)
+    tb = [b for b in blocks if re.match(r"### CR-(2\d|3[0-2])\b", b)]
+    check(len(tb) == 13 and all(all(lb in b for lb in CRAFT_B_LABELS) for b in tb),
+          "craft.md: every tier B item has Source, How to check, Fail signs and Fix with DS components",
+          "\n".join(b.split("\n")[0] for b in tb if not all(lb in b for lb in CRAFT_B_LABELS)))
+    slop = [b for b in blocks if b.startswith("## AI slop signs")]
+    rows = [re.split(r"\s*\|\s*", ln.strip())[1:-1] for ln in (slop[0].split("\n") if slop else [])
+            if ln.startswith("| ") and not ln.startswith("| Sign") and not ln.startswith("|---")]
+    used = [c for r in rows for c in re.findall(r"CR-\d\d", r[1] if len(r) > 1 else "")]
+    check(bool(rows) and all(re.search(r"CR-\d\d", r[1]) for r in rows) and set(used) <= set(want),
+          "craft.md: the AI slop signs table maps every sign to CR codes that are defined", str(rows))
+    long_q = [ln for ln in lines if sum(len(q.split()) for q in re.findall(r"\"([^\"]*)\"|“([^”]*)”", ln)
+                                        for q in [q[0] or q[1]]) > 25]
+    check(not long_q, "craft.md: no line quotes more than 25 words", "\n".join(long_q))
+    check(nt.is_file(), "review: references/NOTICE exists")
+    ntext = nt.read_text(encoding="utf-8")
+    miss = [s for s in (IMPECCABLE_COMMIT, "Butterick", "Practical Typography", "Laws of UX", "WCAG 2.2", "Impeccable",
+                        "Apache-2.0", "Wathan", "Schoger", "7 Practical Tips for Cheating at Design") if s not in ntext]
+    check(not miss, "review NOTICE: the Impeccable commit and every craft source", str(miss))
+
+
+def critique_craft_text_checks():
+    """Text checks of the critique wiring of craft.md (critique.md, heuristics-rubric.md, review/SKILL.md; no browser)."""
+    rd = S / "review"
+    crit = (rd / "references/critique.md").read_text(encoding="utf-8")
+    rub = (rd / "references/heuristics-rubric.md").read_text(encoding="utf-8")
+    skill = (rd / "SKILL.md").read_text(encoding="utf-8")
+    check("craft.md" in crit and "validation.py craft" in crit, "critique.md: loads craft.md and runs validation.py craft")
+    check("Should fix" in crit and re.search(r"Should fix[^\n]*\bat most\b|\bat most\b[^\n]*Should fix|capped[^\n]*Should fix", crit),
+          "critique.md: craft findings are capped at Should fix")
+    check(re.search(r"\*\*Craft\*\*[^\n]*`Code \| Item \| Status \| Note`", crit), "critique.md: the Craft table Code | Item | Status | Note")
+    check("Can't tell" in crit.split("## 3.")[1].split("## 4.")[0] and "craft" in crit.split("## 3.")[1].split("## 4.")[0].lower(),
+          "critique.md: step 3 says tier A is Can't tell without a browser")
+    check("craft.md" in rub, "heuristics-rubric.md names craft.md")
+    check("visual craft" in frontmatter(rd / "SKILL.md").get("description", ""), "review/SKILL.md: description mentions visual craft")
+    check(frontmatter(rd / "SKILL.md").get("description", "").rstrip('"').endswith("Also use for the same request in any language."),
+          "review/SKILL.md: description keeps its ending")
+    bad = [n for n, t in (("critique.md", crit), ("heuristics-rubric.md", rub), ("SKILL.md", skill))
+           for pat in ("Craft score", "% of items") if pat in t]
+    check(not bad, "review critique files: no Craft score and no percentage of items", str(bad))
+
+
+def prototype_craft_text_checks():
+    """Text checks of the craft pass in prototype/SKILL.md (step 6b; no browser)."""
+    ps = (S / "prototype/SKILL.md").read_text(encoding="utf-8")
+    check("## Step 6b" in ps, "prototype SKILL.md: step 6b")
+    sec = ps.split("## Step 6b", 1)[1].split("\n## ", 1)[0] if "## Step 6b" in ps else ""
+    check(ps.index("## Step 6b") > ps.index("## Step 6.") and ps.index("## Step 6b") < ps.index("## Step 7") if "## Step 6b" in ps else False,
+          "prototype SKILL.md: step 6b sits between step 6 and step 7")
+    check("prototype.craftPass" in sec and re.search(r"`false`[^\n]*skip", sec) is not None, "prototype SKILL.md: step 6b reads prototype.craftPass and skips on false")
+    check("--dir <scratch folder>" in sec and "$V craft" in sec, "prototype SKILL.md: step 6b names --dir <scratch folder> for the no-plan craft run")
+    check("exits 1" in sec and "Can't tell" in sec and "never stop the run" in sec,
+          "prototype SKILL.md: step 6b handles a craft failure (Can't tell, tier B still done, run not stopped)")
+    check("new round" in sec and "does not loop" in sec, "prototype SKILL.md: step 6b is one pass, fixes in a new round, no loop")
+    check("never changes a `must` or `should` level" in sec, "prototype SKILL.md: step 6b never changes a must or should level")
+    check("$V craft" in sec and "--screens" in sec, "prototype SKILL.md: step 6b runs $V craft on the screens of this wave")
+    check("craft.md" in sec and "tier B" in sec and "slop" in sec, "prototype SKILL.md: step 6b reads tier B and the slop table of craft.md")
+    check("edit nothing" in sec.lower() and "Unattended" in sec, "prototype SKILL.md: step 6b edits nothing and runs unattended")
+    check(re.search(r"report[^\n]*skipped", sec) is not None, "prototype SKILL.md: step 6b says a skipped pass goes in the report")
+    check("Craft" in ps.split("## Step 7", 1)[1].split("## Rules", 1)[0] and "craft.md" in ps.split("## Step 7", 1)[1].split("## Rules", 1)[0],
+          "prototype SKILL.md: step 7 report lists the Craft findings and the path of craft.md")
+
+
 def main():
     keep, browser = "--keep" in sys.argv, "--no-browser" not in sys.argv
     launches = None
@@ -154,6 +236,9 @@ def main():
     for f in ("templates/CLAUDE.md", "skills/context/SKILL.md", "skills/explore/SKILL.md", "skills/prototype/SKILL.md",
               "skills/mockup/SKILL.md", "skills/document/SKILL.md", "skills/sync/SKILL.md", "skills/review/SKILL.md"):
         check("DESIGN.md" in (KIT / f).read_text(encoding="utf-8"), "%s mentions DESIGN.md" % f)
+    craft_text_checks()
+    critique_craft_text_checks()
+    prototype_craft_text_checks()
 
     d = Path(tempfile.mkdtemp(prefix="kit-e2e-"))
     print("project:", d)
@@ -193,8 +278,8 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.19.0"] * 3 and "## 0.19.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.19.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.20.0"] * 3 and "## 0.20.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.20.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     shutil.rmtree(d / ".claude")
 
     # wave status file and the next step (waves.py, kitconf.py next, brief.skip)
@@ -1016,6 +1101,128 @@ def main():
                   "validation.py snap: a view with no shot is named in one ERROR line; the shots that worked are kept", out)
         finally:
             srv2.shutdown()
+        # validation.py craft: facts from validate.js --craft, judged in Python (CR-01..CR-07). Inline px: a fixture, not a DS page.
+        cf = d / "craft"
+        long_txt = ("Craft fixture text that wraps onto many lines so the measure has a real paragraph to read here. " * 5).strip()
+        write(cf / "index.html", "<!doctype html><html lang=\"en\"><head><title>craft</title><style>\n"
+              "body{margin:0;font-family:sans-serif;font-size:16px} main{padding:0 20px} section>*,section>*>*{margin:0}\n"
+              ".mono{font-family:monospace;font-size:14px} .wrap{width:600px;margin:0 auto}\n"
+              ":root{--acme-num-spacing-4:4px;--acme-num-spacing-8:8px}</style></head><body><main>\n"
+              "<section id=\"bad\">\n"
+              " <div id=\"sizes\"><div style=\"font-size:12px\">Twelve</div><div style=\"font-size:14px\">Fourteen</div>"
+              "<div style=\"font-size:16px\">Sixteen</div><div style=\"font-size:20px\">Twenty</div><div style=\"font-size:28px\">Big</div></div>\n"
+              " <div id=\"weights\"><div style=\"font-weight:400\">Regular</div><div style=\"font-weight:500\">Medium</div>"
+              "<div style=\"font-weight:600\">Semi</div></div>\n"
+              " <div id=\"col\"><div>Edge zero</div><div style=\"margin-left:7px\">Edge seven</div><div>Edge zero again</div></div>\n"
+              " <p id=\"wide\" class=\"mono\" style=\"width:130ch\">" + long_txt + "</p>\n"
+              " <h2 id=\"tight\" style=\"font-size:20px;margin:4px 0 24px\">Tight heading</h2>\n"
+              " <div id=\"label\" style=\"font-size:12px\">A one-line label</div>\n"
+              " <div id=\"ghost\" hidden style=\"font-size:99px\">Hidden</div>\n"
+              " <div id=\"fade\" style=\"opacity:0;font-size:77px\">Invisible</div>\n"
+              " <div id=\"away\" style=\"position:absolute;left:-9999px;font-size:99px\">Off canvas</div>\n"
+              " <div id=\"zero\" style=\"font-size:99px;width:0;height:0;overflow:hidden\">Zero</div>\n"
+              "</section>\n"
+              "<section id=\"clean\">\n"
+              " <p id=\"calm\" class=\"mono\" style=\"width:70ch\">" + long_txt + "</p>\n"
+              " <h2 id=\"airy\" style=\"font-size:20px;margin:24px 0 8px\">Airy heading</h2>\n"
+              " <p class=\"mono\">Short closing line.</p>\n"
+              "</section>\n"
+              "<section id=\"mixedsec\">\n"
+              " <div id=\"mixed\">Name:<p id=\"para\">" + long_txt + "</p></div>\n"
+              " <div class=\"wrap\">Centred container</div>\n"
+              " <div id=\"fixedm\" style=\"margin-left:37px\">Written margin</div>\n"
+              "</section></main></body></html>\n")
+        write(cf / "empty.html", "<!doctype html><html lang=\"en\"><head><title>empty</title></head><body><main>"
+              "<div hidden style=\"font-size:40px\">only hidden content</div></main></body></html>\n")
+        srv3, base3 = serve(cf)
+        try:
+            cdir = d / "craftdir"
+            write(cdir / "plan.json", json.dumps({"url": base3 + "index.html", "screens": [{"id": "S01", "route": ""}, {"id": "S02", "route": ""}]}))
+            CR = [PY, S / "validate/scripts/validation.py", "craft", "--app", "acme-web", "--dir", cdir, "--viewports", "1280"]
+            out = run(CR, d)
+            cj = sorted(cdir.glob("craft/*/craft.json"))
+            cjson = json.loads(cj[-1].read_text()) if cj else {}
+            st = {r["code"]: r["status"] for r in cjson.get("rows", [])}
+            check(all(st.get(c) == "Partly" for c in ("CR-01", "CR-02", "CR-03", "CR-04", "CR-06")),
+                  "validation.py craft: the bad section fails CR-01..04 and CR-06, the clean one passes (Partly)", json.dumps(cjson)[:3000])
+            views = cjson.get("views", [])
+            regs = [r for v in views for r in v.get("regions", [])]
+            check(len(views) == 2 and regs and not any(99 in r.get("sizes", []) or 77 in r.get("sizes", []) for r in regs),
+                  "validate.js --craft: hidden, opacity:0, off-canvas and zero-size elements add no font size", json.dumps(views)[:3000])
+            bad = [r for r in regs if "bad" in r.get("sel", "")]
+            meas = [m["sel"] for r in bad for m in r.get("measures", [])]
+            check(len(bad) == 2 and len(meas) == 2 and all("wide" in m for m in meas),
+                  "validate.js --craft: the measure counts the wrapping paragraph only (not the one-line label)", json.dumps(bad)[:3000])
+            allm = [m["sel"] for r in regs for m in r.get("measures", [])]
+            check(sum("para" in m for m in allm) == len(views) and not any("mixed" in m for m in allm),
+                  "validate.js --craft: short text beside a block child is not a measure; the child paragraph counts once", json.dumps(allm))
+            sp = [(x["px"], x["sel"]) for v in views for x in v.get("rendered", {}).get("space", [])]
+            check(not any("wrap" in sel for _, sel in sp) and any(px == 37 and "fixedm" in sel for px, sel in sp),
+                  "validate.js --craft: an auto margin (margin: 0 auto) is no spacing; a written margin still is", json.dumps(sp))
+            check(st.get("CR-07") == "Deviates from the DS" and any("spacing" in pl for r in cjson["rows"] if r["code"] == "CR-07" for pl in r["places"]),
+                  "validation.py craft: CR-07 reads the spacing scale from ds.json > tokens.scale.spacing", json.dumps(cjson["rows"][-1]))
+            lines = out.strip().splitlines()
+            check(len(lines) <= 3 and "craft.md" in out and (cj[-1].parent / "craft.md").is_file()
+                  and "default" in (cj[-1].parent / "craft.md").read_text(),
+                  "validation.py craft: three lines at most, names craft.md; the limits say default", out)
+            write(cdir / "plan.json", json.dumps({"url": base3 + "empty.html", "screens": [{"id": "S01", "route": ""}]}))
+            out = run(CR, d)
+            cjson = json.loads(sorted(cdir.glob("craft/*/craft.json"))[-1].read_text())
+            st = {r["code"]: r["status"] for r in cjson["rows"]}
+            check(all(st[c] == "N/A" for c in ("CR-01", "CR-02", "CR-03", "CR-04", "CR-05", "CR-06")) and st["CR-07"] == "Can't tell",
+                  "validation.py craft: an empty page (only hidden content) is N/A, never Pass", json.dumps(cjson["rows"]))
+            out = run(CR + ["--screens", "S99"], d, expect=1)
+            check("ERROR" in out and "S99" in out, "validation.py craft --screens: an id that is not in the plan stops with an ERROR line", out)
+            # CR-03 in a padded card: centring is measured against the content box, so full-width children are edges
+            card = ("<!doctype html><html lang=\"en\"><head><title>cards</title><style>\n"
+                    "body{margin:0;font-family:sans-serif;font-size:16px} .card{padding:16px 24px;border:3px solid #ccc;margin:0}"
+                    " .card>*{margin:0}</style></head><body><main>%s</main></body></html>\n")
+            drift = ("<div id=\"drift\" class=\"card\"><div>Order 10482</div><div>Two items</div>"
+                     "<div style=\"margin-left:6px\">Placed 12 Dec 2026</div><div>Total 40</div></div>")
+            even = "<div id=\"even\" class=\"card\"><div>Order 10483</div><div>One item</div><div>Total 12</div></div>"
+            cent = ("<div id=\"cent\" class=\"card\"><div>Order 10484</div><div>Three items</div>"
+                    "<div style=\"width:200px;margin:0 auto\">Centred block</div><div style=\"text-align:center\">Centred text</div></div>")
+            right = ("<div id=\"right\" class=\"card\"><div>Order 10485</div><div>Two items</div>"
+                     "<div style=\"width:200px;margin-left:auto\">Right-aligned block</div><div>Total 40</div></div>")
+            write(cf / "right.html", card % right)
+            write(cf / "drift.html", card % drift)
+            write(cf / "even.html", card % (even + cent))
+            write(cdir / "plan.json", json.dumps({"url": base3 + "drift.html", "screens": [{"id": "S01", "route": ""}]}))
+            out = run(CR, d)
+            cjson = json.loads(sorted(cdir.glob("craft/*/craft.json"))[-1].read_text())
+            r3 = [r for r in cjson["rows"] if r["code"] == "CR-03"][0]
+            check(r3["status"] in ("Partly", "Missing") and any("drift" in pl and "6 px" in pl for pl in r3["places"]),
+                  "validate.js --craft: a 6 px left-edge drift inside a padded card fails CR-03", json.dumps(cjson)[:3000])
+            write(cdir / "plan.json", json.dumps({"url": base3 + "even.html", "screens": [{"id": "S01", "route": ""}]}))
+            out = run(CR, d)
+            cjson = json.loads(sorted(cdir.glob("craft/*/craft.json"))[-1].read_text())
+            r3 = [r for r in cjson["rows"] if r["code"] == "CR-03"][0]
+            cols = {c["sel"]: c["lefts"] for v in cjson["views"] for r in v["regions"] for c in r.get("columns", [])}
+            ccols = [lf for sel, lf in cols.items() if "cent" in sel]
+            check(r3["status"] == "Pass" and any("even" in s for s in cols) and len(ccols) == 1 and len(ccols[0]) == 3,
+                  "validate.js --craft: an aligned padded card passes CR-03; a centred block in a padded card is no edge",
+                  json.dumps(cjson)[:3000])
+            write(cdir / "plan.json", json.dumps({"url": base3 + "right.html", "screens": [{"id": "S01", "route": ""}]}))
+            out = run(CR, d)
+            cjson = json.loads(sorted(cdir.glob("craft/*/craft.json"))[-1].read_text())
+            r3 = [r for r in cjson["rows"] if r["code"] == "CR-03"][0]
+            rcols = [c["lefts"] for v in cjson["views"] for r in v["regions"] for c in r.get("columns", []) if "right" in c["sel"]]
+            check(r3["status"] == "Pass" and len(rcols) == 1 and len(rcols[0]) == 3,
+                  "validate.js --craft: a right-aligned fixed-width block in a padded card is no left edge (CR-03 Pass)", json.dumps(cjson)[:3000])
+            write(cdir / "plan.json", json.dumps({"url": base3 + "drift.html", "screens": [{"id": "S01", "route": ""}]}))
+            out = run(CR, d)
+            cjson = json.loads(sorted(cdir.glob("craft/*/craft.json"))[-1].read_text())
+            check([r for r in cjson["rows"] if r["code"] == "CR-03"][0]["status"] in ("Partly", "Missing"),
+                  "validate.js --craft: the 6 px drift card is still not Pass after the right-aligned rule", "")
+            # a failed browser run leaves no empty craft/ folder behind (only reports keep it)
+            cdir2 = d / "craftdir-fail"
+            write(cdir2 / "plan.json", json.dumps({"url": base3 + "even.html", "screens": [{"id": "S01", "route": ""}]}))
+            out = run([PY, S / "validate/scripts/validation.py", "craft", "--app", "acme-web", "--dir", cdir2, "--viewports", "1280",
+                       "--screens", "S99"], d, expect=1)
+            check("S99" in out and not (cdir2 / "craft").exists(),
+                  "validation.py craft: a failed browser run removes the empty craft/ folder", str(sorted(cdir2.rglob("*"))))
+        finally:
+            srv3.shutdown()
 
         stage('validate init --url and parity (browser)')
         # validate init --url on a page whose routes and ids come from its script (K11-6); parity of two builds with a
@@ -1417,6 +1624,106 @@ def main():
     run([PY, S / "document/scripts/catalog.py", "build"], d)
     out = run([PY, S / "document/scripts/catalog.py", "check"], d) + run([PY, S / "document/scripts/catalog.py", "find", "shell"], d)
     check("Catalog OK" in out and "[page pattern]" in out, "catalog build/check/find: page patterns kept in catalog.json", out)
+
+    # explore: named axes of difference (density from ds.json > theming), on top of the structural difference
+    EX = S / "explore/scripts/explore.py"
+    out = run([PY, EX, "init", "e2e-axes-bad", "--title", "Triage", "--axes", "density,bogus"], d, expect=1)
+    check(out.startswith("ERROR:") and "bogus" in out and not (d / "docs/explorations/e2e-axes-bad").exists(),
+          "explore init --axes: an unknown axis stops with ERROR, nothing written", out)
+    run([PY, EX, "init", "e2e-axes", "--title", "Triage", "--question", "How should a team triage tasks?", "--directions", "2",
+         "--app", "acme-web", "--axes", "density"], d)
+    exd = d / "docs/explorations/e2e-axes"
+    dens = json.loads(dsj_p.read_text())["theming"]["density"]["values"]
+    exj = json.loads((exd / "directions.json").read_text())
+    check(exj["axes"] == ["density"] and all(x["axes"] == {"density": ""} for x in exj["directions"])
+          and "Density" in (exd / "brief.md").read_text(), "explore init --axes density: axes in directions.json and brief.md", json.dumps(exj)[:1500])
+    for x, name, v in zip(exj["directions"], ("Grouped list", "Board"), (dens[-1], "roomy")):
+        x.update(name=name, summary="One idea.", pros=["fast"], cons=["dense"], effort="S", axes={"density": v})
+    write(exd / "directions.json", json.dumps(exj, indent=2))
+    out = run([PY, EX, "check", "e2e-axes"], d, expect=1)
+    check("ERROR: direction b: density 'roomy' is not a DS value" in out, "explore check: a density value the DS does not offer is an error", out)
+    exj["directions"][1]["axes"]["density"] = dens[0]
+    write(exd / "directions.json", json.dumps(exj, indent=2))
+    out = run([PY, EX, "check", "e2e-axes"], d)
+    check("Exploration OK" in out, "explore check: DS density values pass", out)
+    run([PY, EX, "compare", "e2e-axes"], d)
+    cmp_html = (exd / "compare.html").read_text()
+    check("Density: %s" % dens[-1] in cmp_html and "Density: %s" % dens[0] in cmp_html and "Axes of difference" in cmp_html,
+          "explore compare: axis: value under each direction", cmp_html[-2500:])
+    # motion axis: duration tokens and easing tokens of the DS (tokens.roles.duration / easing), DS values only
+    bundle = d / "ds/acme" / json.loads(dsj_p.read_text())["css"]["bundle"]
+    keep_css = bundle.read_text()
+    tok_css = ":root{--e2e-dur-fast:120ms;--e2e-dur-slow:300ms;--e2e-ease-out:cubic-bezier(0,0,.2,1);--e2e-ease-std:cubic-bezier(.4,0,.2,1)}\n"
+    write(bundle, keep_css + tok_css)
+
+    def motion_roles(**roles):
+        r = dict(json.loads(keep_ds)["tokens"]["roles"])
+        r.pop("duration", None)
+        r.pop("easing", None)
+        r.update(roles)
+        write(dsj_p, json.dumps(dict(json.loads(keep_ds), tokens=dict(json.loads(keep_ds)["tokens"], roles=r))))
+
+    def motion_run(slug, expect=0):
+        return run([PY, EX, "init", slug, "--title", "Triage", "--directions", "2", "--app", "acme-web", "--axes", "motion"], d, expect=expect)
+
+    def motion_fill(slug, vals):
+        pj = d / "docs/explorations" / slug / "directions.json"
+        mj = json.loads(pj.read_text())
+        for x, name, v in zip(mj["directions"], ("Grouped list", "Board"), vals):
+            x.update(name=name, summary="One idea.", pros=["fast"], cons=["dense"], effort="S")
+            x["axes"] = dict(v)
+        write(pj, json.dumps(mj, indent=2))
+        return mj, pj
+    motion_roles()
+    out = motion_run("e2e-m-none", expect=1)
+    check(out.startswith("ERROR:") and "tokens.roles.duration" in out and "tokens.roles.easing" in out
+          and not (d / "docs/explorations/e2e-m-none").exists(), "explore init --axes motion: no duration and no easing role is an ERROR, nothing written", out)
+    motion_roles(duration="--e2e-dur-")
+    motion_run("e2e-m-dur")
+    mj, pj = motion_fill("e2e-m-dur", [{"motion": "--e2e-dur-fast"}, {"motion": "--e2e-dur-slow"}])
+    mj2 = json.loads((d / "docs/explorations/e2e-m-dur/directions.json").read_text())
+    check(all(list(x["axes"]) == ["motion"] for x in mj2["directions"]) and "Easing" not in (d / "docs/explorations/e2e-m-dur/brief.md").read_text(),
+          "explore motion axis, duration-only DS: one duration value per direction, no easing key", json.dumps(mj2["directions"]))
+    out = run([PY, EX, "check", "e2e-m-dur"], d, expect=0)
+    check("Exploration OK" in out, "explore check: duration-only DS, duration values pass", out)
+    motion_roles(easing="--e2e-ease-")
+    motion_run("e2e-m-ease")
+    mj = json.loads((d / "docs/explorations/e2e-m-ease/directions.json").read_text())
+    check(all(x["axes"] == {"easing": ""} for x in mj["directions"]), "explore motion axis, easing-only DS: the easing value alone", json.dumps(mj["directions"]))
+    mj, pj = motion_fill("e2e-m-ease", [{"easing": "--e2e-ease-out"}, {"easing": "--e2e-ease-std"}])
+    out = run([PY, EX, "check", "e2e-m-ease"], d)
+    check("Exploration OK" in out, "explore check: easing-only DS, easing values pass", out)
+    run([PY, EX, "compare", "e2e-m-ease"], d)
+    cmp_html = (d / "docs/explorations/e2e-m-ease/compare.html").read_text()
+    check("Easing: --e2e-ease-out" in cmp_html and "Easing: --e2e-ease-std" in cmp_html and "Motion:" not in cmp_html,
+          "explore compare: easing-only value shown", cmp_html[-2000:])
+    motion_roles(duration="--e2e-dur-", easing="--e2e-ease-")
+    motion_run("e2e-m-both")
+    mj = json.loads((d / "docs/explorations/e2e-m-both/directions.json").read_text())
+    check(all(x["axes"] == {"motion": "", "easing": ""} for x in mj["directions"])
+          and "Motion, Easing" in (d / "docs/explorations/e2e-m-both/brief.md").read_text(),
+          "explore motion axis, DS with both roles: duration and easing per direction, both named in brief.md", json.dumps(mj["directions"]))
+    mj, pj = motion_fill("e2e-m-both", [{"motion": "--e2e-dur-fast", "easing": "--e2e-ease-out"},
+                                        {"motion": "--e2e-dur-slow", "easing": "<b>spring</b>"}])
+    out = run([PY, EX, "check", "e2e-m-both"], d, expect=1)
+    check("ERROR: direction b: easing '<b>spring</b>' is not a DS easing token" in out, "explore check: an easing value the DS does not offer is an error", out)
+    mj["directions"][1]["axes"]["easing"] = "--e2e-ease-std"
+    write(pj, json.dumps(mj, indent=2))
+    out = run([PY, EX, "check", "e2e-m-both"], d)
+    check("Exploration OK" in out, "explore check: duration and easing from the DS pass", out)
+    run([PY, EX, "compare", "e2e-m-both"], d)
+    cmp_html = (d / "docs/explorations/e2e-m-both/compare.html").read_text()
+    check("Motion: --e2e-dur-fast" in cmp_html and "Easing: --e2e-ease-out" in cmp_html and "Easing: --e2e-ease-std" in cmp_html,
+          "explore compare: duration and easing under each direction", cmp_html[-2000:])
+    for x in mj["directions"]:
+        x["axes"].pop("easing")   # an older directions.json: no easing key
+    write(pj, json.dumps(mj, indent=2))
+    out = run([PY, EX, "check", "e2e-m-both"], d)
+    check("Exploration OK" in out, "explore check: a directions.json without the easing key still passes", out)
+    write(bundle, keep_css)
+    write(dsj_p, keep_ds)
+    shutil.rmtree(d / "docs/explorations")
+
     write(catmd, keep_cat)
     if not had_json:
         (d / "ds/acme/catalog.json").unlink()  # later steps see the profile as before

@@ -1,6 +1,7 @@
 {
   "explore.banner": "Hướng {letter} · bản khám phá, chưa phải thiết kế cuối",
-  "explore.briefTemplate": "# Khám phá: {title}\n\nNgày: {date} · App: {app}\n\n## Câu hỏi thiết kế\n\n{question}\n\n## Những gì phải giữ nguyên\n\n- Yêu cầu và luật nghiệp vụ (R-id trong kế hoạch, hoặc yêu cầu ban đầu):\n- Nguyên tắc sản phẩm và ràng buộc áp dụng:\n- Quy tắc DS áp dụng (rules.md):\n\n## Những gì được phép khác nhau giữa các hướng\n\n- Cấu trúc và điều hướng:\n- Tương tác chính:\n- Mật độ và thứ tự thông tin:\n\n## Người dùng sẽ đánh giá theo tiêu chí nào\n\n- \n\n## Ngoài phạm vi\n\n- Phong cách hình ảnh ngoài DS (màu, font, độ bo góc)\n",
+  "explore.briefTemplate": "# Khám phá: {title}\n\nNgày: {date} · App: {app}\n\n## Câu hỏi thiết kế\n\n{question}\n\n## Những gì phải giữ nguyên\n\n- Yêu cầu và luật nghiệp vụ (R-id trong kế hoạch, hoặc yêu cầu ban đầu):\n- Nguyên tắc sản phẩm và ràng buộc áp dụng:\n- Quy tắc DS áp dụng (rules.md):\n\n## Những gì được phép khác nhau giữa các hướng\n\n- Cấu trúc và điều hướng:\n- Tương tác chính:\n- Mật độ và thứ tự thông tin:\n{axes}\n## Người dùng sẽ đánh giá theo tiêu chí nào\n\n- \n\n## Ngoài phạm vi\n\n- Phong cách hình ảnh ngoài DS (màu, font, độ bo góc)\n",
+  "explore.briefAxes": "- Trục khác biệt đã chọn (chỉ bổ sung cho khác biệt về cấu trúc, không thay thế nó; chỉ dùng giá trị có trong DS): {axes}\n",
   "explore.compareTitle": "So sánh các hướng",
   "explore.view": "Chế độ xem",
   "explore.phone": "Điện thoại",
@@ -29,5 +30,10 @@
   "explore.decisionMdReason": "**Lý do:** {reason}",
   "explore.decisionMdMerge": "**Giữ lại từ các hướng khác:**",
   "explore.decisionMdRejected": "**Không chọn:**",
-  "explore.decisionMdMeta": "{by} quyết định ngày {on}. Trang của hướng được chọn là đầu vào cho skill prototype."
+  "explore.decisionMdMeta": "{by} quyết định ngày {on}. Trang của hướng được chọn là đầu vào cho skill prototype.",
+  "explore.axes": "Trục khác biệt",
+  "explore.axis.density": "Mật độ",
+  "explore.axis.layout": "Bố cục",
+  "explore.axis.motion": "Chuyển động",
+  "explore.axis.easing": "Đường cong chuyển động"
 }

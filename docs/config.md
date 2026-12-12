@@ -70,7 +70,7 @@ Scripts find `kit.config.json` by walking up from the current directory. `script
   },
   "sync": { "command": null, "check": null, "prepare": null, "post": null },
   "review": { "extraChecks": [] },
-  "prototype": { "post": null },
+  "prototype": { "post": null, "craftPass": true },
   "define": { "messageCalls": ["toast", "showToast", "alert", "confirm", "prompt", "notify", "snackbar", "showError", "showMessage", "setCustomValidity"], "storageCalls": [], "storagePrefix": null },
   "figma": { "imageSuffix": null, "adoptSuffixes": [] },
   "validate": { "touchTarget": { "default": 44, "desktop": 24 } },
@@ -162,7 +162,7 @@ Scripts find `kit.config.json` by walking up from the current directory. `script
 
 ## Project commands (extension points)
 
-A project that already has its own scripts for a step keeps them; the kit runs them and reports their output and exit code instead of doing the step itself. Every key is off by default, so the kit's own behaviour stays.
+A project that already has its own scripts for a step keeps them; the kit runs them and reports their output and exit code instead of doing the step itself. Every key is off by default, so the kit's own behaviour stays, except `prototype.craftPass`, which is on (`true`) until a project sets it to `false`.
 
 | Key | Replaces | Notes |
 |---|---|---|
@@ -171,6 +171,7 @@ A project that already has its own scripts for a step keeps them; the kit runs t
 | `sync.prepare` | runs before `sync_ds.py apply` (project or built-in sync) | For example a project that must rebuild its DS library from source before syncing apps. A failing command stops the sync. `{app}`, `{root}`. |
 | `sync.post` | runs after `apply` and its change report | For example the project's own docs or publish check. Output and exit code printed, never parsed; exit other than 0 makes `apply` exit 1. After every `apply` the script also lists the files that changed per app and the LOCAL blocks added, removed or changed. |
 | `prototype.post` | optional step after a `prototype` build | `python3 <kit>/scripts/kitconf.py hook prototype.post --app <id>` runs it (`{app}`, `{path}`, `{root}`); for example the project's own preview or publish script. The kit never publishes by itself. |
+| `prototype.craftPass` | read-only craft pass after a `prototype` build | `true`. `prototype` step 6b runs `validate` in craft mode (`validate.js --craft`, judged by `validation.py craft`) and reads `review/references/craft.md`; it reports the findings and changes nothing. `false` skips the step. `kitconf.py check`: true or false. |
 | `local.command.update`, `local.command.check` | `registry.py update`, `registry.py check` | The project owns the registry (for example it also builds pages from it). `--builtin` runs the kit's own command. |
 | `local.fields` | field names of the registry | `{kit field: project field}`, e.g. `{"vs_ds": "compare", "removed_on": "dropped"}`. The kit reads and writes the project's names. Fields the kit does not know (demo, notes…) are always kept as they are. |
 | `server` | base URL of the project's static server for check commands | `null` = `http://localhost:8765`; env `KIT_SERVER` wins. Replaces `{server}` in `review.extraChecks` and rule `check` commands (`node a11y.js {server}/apps/{app}/`), so a check follows the port the server runs on. `kitconf.py check`: an `http(s)://host[:port]` URL or `null`. |
@@ -260,8 +261,9 @@ A project that already has its own scripts for a step keeps them; the kit runs t
 | `theming` | Attributes the DS reads on `<html>`. Skills set them only through these keys; they never invent new attributes. |
 | `catalog` | Component catalogue for agents: class, variants, states, tokens, and the `components.map` table (HTML class ↔ React ↔ Vue component). |
 | `catalog_json` | Machine-readable catalogue (default `catalog.json`), built from `catalog` by `document/scripts/catalog.py build`. Adds fields people maintain: `figma` (component, key, node), `status` (`active`, `experimental`, `deprecated` with `replacedBy` and `reason`), `usage` (`use`, `avoid`) and `a11y`. Rebuilding keeps them. `- Use:` and `- Avoid:` lines of a component in `catalog.md` (items split by a spaced vertical bar) fill `usage` too. Without `catalog.json`, `catalog.py find`, `show` and `patterns` read `catalog.md` (with a NOTE). Read by `prototype`, `review`, `mockup`. |
+| `craft` | Optional: limits of the craft measure that `validation.py craft` judges (`validate.js --craft` only collects facts). Six keys, each optional: `maxTypeSteps` (distinct font sizes per view, default `4`), `maxWeightSteps` (distinct font weights, `3`), `alignTolerancePx` (left-edge tolerance in px, `1`), `measure` (`{"min": 45, "max": 90}` characters per line of a text block; merges per sub-key, so `{"measure": {"min": 50}}` keeps `max` 90), `groupGapRatio` (gap between groups over gap inside a group, `1.5`), `headingGapRatio` (gap above a heading over gap below it, `1.0`). `regions` (default `[]`) is a list of CSS selectors and replaces the region list of `validation.py craft`. A missing key uses the kit default and the report says "default" for it (source `ds.json` when the key is declared). `kitconf.py check` reports a wrong type or an unknown key. Read by `validate` and `review` (craft group) and `prototype` step 6b. |
 | `deviations` | Optional list of the DS's intentional deviations, "needs design confirmation" and "proposal" items, `[{"component": "Dialog", "kind": "intentional", "text": "…", "where": "#dialog"}]`, (`kind`: `intentional`, `confirm` or `proposal`), or the name of a JSON file in the profile holding that list (a script can build it from the DS library). Default `[]`. Read by `catalog.py deviations [words]`; `review` (never a finding, restated in the report) and `prototype` (kept as they are). |
-| `tokens.roles.duration`, `tokens.roles.easing` | Optional prefixes of the motion tokens (`--acme-duration-`, `--acme-easing-`) | none | `review` and `prototype`: `references/motion.md` takes durations and curves only from them |
+| `tokens.roles.duration`, `tokens.roles.easing` | Optional prefixes of the motion tokens (`--acme-duration-`, `--acme-easing-`) | none | `review` and `prototype`: `references/motion.md` takes durations and curves only from them; `explore --axes motion` offers only these tokens |
 | `tokens.componentPattern` | Regex for component-scoped tokens (`--acme-space-components-picker-width`) | `-components?-` | `audit_map_tokens.py` never proposes one for an app value |
 | `rules` | Hard rules of the DS (intentional deviations, accessibility fixes, "do not override") as one document. A profile can split them into rule files in `rules/` (DS layer of the [rules registry](rules.md); `rules.py import-md --layer ds` drafts them); until then `rules.py list` reminds skills to read this file. Also an object `{"file": "rules.md", "from": "../acme"}`: `from` (relative to this profile folder) inherits the DS-layer rules of another profile, for example a mobile profile that shares the web profile's rules. |
 | `figma` | Libraries, variable collections and modes for `mockup` and `adopt`. `figma.collections` lists the collections whose variables the `mockup` audit accepts (colour, spacing, radius, font size); leave it empty to skip the collection check. A library can carry its own `collections` (object or list) when its collection names differ, e.g. a mobile library; it wins over `figma.collections` for that library. Library names must match the Figma library name exactly. |
@@ -304,6 +306,7 @@ A profile may live inside the project repository (recommended for a private DS) 
 | `docs/explorations/<slug>/` | Directions, comparison page, decision | `explore` | `paths.explorations` |
 | `apps/<app>/` | Prototypes | `kickoff`, `prototype` | `apps[].path` |
 | `docs/validation/<app>/` | Validation plan, runs, baseline screenshots | `validate` | `paths.validation` |
+| `docs/validation/<app>/craft/<date>/` | Craft measure: `craft.json` and `craft.md` (never a baseline) | `validate` (`validation.py craft`), run by `review` critique and `prototype` step 6b | `paths.validation` |
 | `docs/handover/` | Handoff packages | `handoff` | `handoff.dir` |
 | `docs/verify/<name>/` | Build-vs-design runs and accepted deviations | `verify` | `paths.verify` |
 

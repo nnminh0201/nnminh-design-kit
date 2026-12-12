@@ -53,7 +53,7 @@ DEFAULTS = {
     "server": None,
     "sync": {"command": None, "check": None, "prepare": None, "post": None},
     "review": {"extraChecks": []},
-    "prototype": {"post": None},
+    "prototype": {"post": None, "craftPass": True},
     "define": {"messageCalls": ["toast", "showToast", "alert", "confirm", "prompt", "notify", "snackbar", "showError",
                                 "showMessage", "setCustomValidity"], "storageCalls": [], "storagePrefix": None, "skipRegions": []},
     "figma": {"imageSuffix": None, "adoptSuffixes": []},
@@ -64,6 +64,11 @@ DEFAULTS = {
     "rules": {"categories": {}, "groups": []},
     "paths": {"changelog": "CHANGELOG.md", "plans": "docs/plans", "audits": "docs/audits", "explorations": "docs/explorations", "context": "product-context", "validation": "docs/validation", "verify": "docs/verify", "rules": "rules", "design": "DESIGN.md"},
 }
+
+# Limits of the craft measure (validate.js --craft, judged by validation.py craft). ds.json > craft overrides single keys;
+# measure merges per sub-key; regions [] = the default region list of validation.py craft.
+CRAFT_DEFAULTS = {"maxTypeSteps": 4, "maxWeightSteps": 3, "alignTolerancePx": 1, "measure": {"min": 45, "max": 90},
+                  "groupGapRatio": 1.5, "headingGapRatio": 1.0, "regions": []}
 
 DS_DEFAULTS = {
     "label": None,
@@ -85,6 +90,7 @@ DS_DEFAULTS = {
     "preset": {},
     "patterns": [],
     "deviations": [],
+    "craft": CRAFT_DEFAULTS,
 }
 
 STACKS = ("html", "react", "vue")
@@ -715,6 +721,60 @@ def t(cfg_or_lang, key, **kw):
     return s.format(**kw) if kw else s
 
 
+def craft_limits(cfg):
+    """(limits, source) of the craft measure for the DS profile of cfg. limits = CRAFT_DEFAULTS with the keys the profile's
+    own ds.json > craft declares (measure merges per sub-key); source[key] = "ds.json" when the profile declares the key
+    (for measure: any sub-key), else "default". Reads the raw ds.json, because the merged _ds cannot tell a declared key
+    from a default."""
+    own = {}
+    ds_dir = (cfg or {}).get("_ds_dir")
+    if ds_dir and (Path(ds_dir) / "ds.json").is_file():
+        try:
+            raw = json.loads((Path(ds_dir) / "ds.json").read_text(encoding="utf-8")).get("craft")
+        except (OSError, ValueError, AttributeError):
+            raw = None
+        own = raw if isinstance(raw, dict) else {}
+    limits = _merge(CRAFT_DEFAULTS, {k: v for k, v in own.items() if k in CRAFT_DEFAULTS})
+    limits["regions"], limits["measure"] = list(limits["regions"]), dict(limits["measure"])
+    source = {k: ("ds.json" if k in own else "default") for k in CRAFT_DEFAULTS}
+    return limits, source
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
+
+
+def craft_problems(ds):
+    """Messages for a wrong ds.json > craft (empty list when valid). ds = the profile dict (raw or merged)."""
+    c = (ds or {}).get("craft")
+    if c is None:
+        return []
+    if not isinstance(c, dict):
+        return ["craft must be an object (keys: %s)" % ", ".join(CRAFT_DEFAULTS)]
+    errs = []
+    for k, v in c.items():
+        if k not in CRAFT_DEFAULTS:
+            errs.append("craft.%s: unknown key (keys: %s)" % (k, ", ".join(CRAFT_DEFAULTS)))
+        elif k == "measure":
+            if not isinstance(v, dict):
+                errs.append("craft.measure must be an object {\"min\": number, \"max\": number}")
+                continue
+            for mk, mv in v.items():
+                if mk not in ("min", "max"):
+                    errs.append("craft.measure.%s: unknown key (keys: min, max)" % mk)
+                elif not _num(mv):
+                    errs.append("craft.measure.%s must be a number of at least 0" % mk)
+            m = _merge(CRAFT_DEFAULTS["measure"], v)
+            if _num(m["min"]) and _num(m["max"]) and m["min"] > m["max"]:
+                errs.append("craft.measure: min (%s) is above max (%s)" % (m["min"], m["max"]))
+        elif k == "regions":
+            if not isinstance(v, list) or not all(isinstance(x, str) and x for x in v):
+                errs.append("craft.regions must be a list of CSS selectors (strings)")
+        elif not _num(v):
+            errs.append("craft.%s must be a number of at least 0" % k)
+    return errs
+
+
 def _check_profile(ds, ds_dir, rel):
     """Errors of the 0.10 keys of one DS profile (they would otherwise fail late, in review, sync or rules)."""
     errs = []
@@ -729,6 +789,7 @@ def _check_profile(ds, ds_dir, rel):
                  ("review.genericClasses", (ds.get("review") or {}).get("genericClasses"))):
         if v is not None and (not isinstance(v, list) or not all(isinstance(x, str) for x in v)):
             errs.append(f"{rel}/ds.json > {k} must be a list of strings")
+    errs += ["%s/ds.json > %s" % (rel, e) for e in craft_problems(ds)]
     _f, frm = ds_rules(ds)
     if frm and not (Path(ds_dir) / frm / "ds.json").is_file():
         errs.append(f"{rel}/ds.json > rules.from: no DS profile at {frm} (a path relative to {rel})")
@@ -842,6 +903,9 @@ def check(cfg):
     for i, x in enumerate((cfg.get("review") or {}).get("extraChecks") or []):
         if not isinstance(x, dict) or not x.get("name") or not x.get("command"):
             errs.append("review.extraChecks[%d] needs name and command" % i)
+    cp = (cfg.get("prototype") or {}).get("craftPass")
+    if cp is not None and not isinstance(cp, bool):
+        errs.append("prototype.craftPass must be true or false")
     for k, v in (cfg.get("skills") or {}).items():
         if k not in SKILLS:
             errs.append("skills.%s: unknown skill (skills: %s)" % (k, ", ".join(SKILLS)))
@@ -1196,6 +1260,33 @@ def selftest():
     ct["_ds"]["css"]["bundle"] = "https://cdn.example.com/acme.css"
     assert css_tokens(ct) == {}, "a URL bundle: no tokens"
     assert DEFAULTS["paths"]["design"] == "DESIGN.md" and DEFAULTS["handoff"]["design"] is True, "design defaults"
+    # prototype.craftPass and ds.json > craft
+    assert c["prototype"]["craftPass"] is True, "prototype.craftPass defaults to true"
+    assert "prototype.craftPass must be true or false" in check(dict(c, prototype={"post": None, "craftPass": "yes"})), "craftPass type check"
+    assert check(dict(c, prototype={"post": None, "craftPass": False})) == check(c), "craftPass false is valid"
+    (d / "ds" / "cr").mkdir(parents=True)
+    (d / "ds" / "cr" / "ds.json").write_text(json.dumps({"name": "cr", "craft": {"maxTypeSteps": 6}}))
+    cc = dict(load(d))
+    cc["_ds"], cc["_ds_dir"] = read_profile(d, "ds/cr")
+    lim, src = craft_limits(cc)
+    assert lim["maxTypeSteps"] == 6 and lim["measure"] == {"min": 45, "max": 90}, lim
+    assert src["maxTypeSteps"] == "ds.json" and src["measure"] == "default" and src["regions"] == "default", src
+    assert set(lim) == set(CRAFT_DEFAULTS) == set(src), "every key has a limit and a source"
+    (d / "ds" / "cr" / "ds.json").write_text(json.dumps({"name": "cr", "craft": {"measure": {"min": 50}, "regions": ["main"]}}))
+    cc["_ds"], cc["_ds_dir"] = read_profile(d, "ds/cr")
+    lim, src = craft_limits(cc)
+    assert lim["measure"] == {"min": 50, "max": 90} and src["measure"] == "ds.json" and lim["regions"] == ["main"], (lim, src)
+    assert lim["maxWeightSteps"] == 3 and src["maxWeightSteps"] == "default", "undeclared keys keep the default"
+    assert craft_limits(dict(c, _ds=None, _ds_dir=None))[1]["maxTypeSteps"] == "default", "no profile: all defaults"
+    assert craft_limits(c)[0]["groupGapRatio"] == 1.5 and DS_DEFAULTS["craft"] == CRAFT_DEFAULTS, "defaults"
+    assert craft_problems({}) == [] and craft_problems({"craft": dict(CRAFT_DEFAULTS)}) == [], "valid craft"
+    for bad, key in (({"maxTypeSteps": "four"}, "maxTypeSteps"), ({"nope": 1}, "nope"), ({"measure": {"min": 90, "max": 45}}, "measure"),
+                     ({"measure": {"mid": 1}}, "measure.mid"), ({"regions": "main"}, "regions"), ({"alignTolerancePx": True}, "alignTolerancePx")):
+        pr = craft_problems({"craft": bad})
+        assert len(pr) == 1 and key in pr[0], (bad, pr)
+    assert len(craft_problems({"craft": "x"})) == 1, "craft must be an object"
+    cb = dict(cc, _ds=dict(cc["_ds"], craft={"nope": 1}))
+    assert any("ds.json > craft" in e and "nope" in e for e in check(cb)), "check prints craft_problems"
     print("kitconf selftest OK")
 
 
