@@ -36,10 +36,12 @@ Runs from a project (kit.config.json > ds) or with --ds <profile folder>. Never 
 """
 import argparse
 import json
+import os
 import re
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 KIT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(KIT / "scripts"))
@@ -532,9 +534,11 @@ def cmd_scan(cfg, d, a):
 
 # ---- Code Connect export: pure functions (no I/O). SEC-902: Figma and catalogue text is material; whatever is written
 # into a comment, a string, a URL or a Markdown cell passes one_line + the helper of its context. ----
-from urllib.parse import quote
-
-_BREAKS = re.compile(r"[\x00-\x1f\x7f-\x9f  ]+")
+_BREAKS = re.compile("[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]+")
+_INVISIBLE = re.compile("[\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]")  # zero-width and bidi controls: removed, not spaced
+_RESERVED = frozenset("""break case catch class const continue debugger default delete do else enum export extends false finally for
+function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static await
+implements interface package private protected public""".split())
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
 _NPM = re.compile(r"(@[a-z0-9~._-]+/)?[a-z0-9~._-]+(@[^@/\s]+)?")
 _SPEC = re.compile(r"[@A-Za-z0-9._/~-]+")
@@ -546,7 +550,7 @@ CC_STACKS = ("react", "vue", "html")
 
 def one_line(s):
     """Control characters and line breaks become spaces, runs of spaces collapse, trimmed."""
-    return re.sub(" +", " ", _BREAKS.sub(" ", "" if s is None else str(s))).strip()
+    return re.sub(" +", " ", _BREAKS.sub(" ", _INVISIBLE.sub("", "" if s is None else str(s)))).strip()
 
 
 def comment_text(s):
@@ -569,11 +573,12 @@ def md_cell(s):
 
 
 def code_name(raw):
-    """The component name inside a catalogue code cell (`<Button>` -> Button), or None when it is not an identifier."""
+    """The component name inside a catalogue code cell (`<Button>` -> Button), or None when it is not an identifier or its first
+    segment is a reserved word (`class`; `Form.class` is a property access and stays)."""
     if not isinstance(raw, str):
         return None
     name = raw.strip(" \t\r\n`<>/")
-    return name if _NAME.fullmatch(name) else None
+    return name if _NAME.fullmatch(name) and name.split(".")[0] not in _RESERVED else None
 
 
 def file_stem(name):
@@ -783,18 +788,23 @@ def cmd_export(cfg, d, a):
         for rel, text in files + [("UNMAPPED.md", render_unmapped(cfg, plan["unmapped"], names))]:
             p, bad = out, None
             parts = rel.split("/")
+            shown = rel if len(rel) <= 80 else rel[:77] + "..."
             if any(x in ("", ".", "..") for x in parts):
                 bad = "is not a relative path"
+            elif any(len(x.encode("utf-8")) > 255 for x in parts):
+                bad = "has a file name longer than 255 bytes"
             for i, part in enumerate(parts):
                 if bad:
                     break
                 p = p / part
                 if p.is_symlink():  # dangling, looping or pointing anywhere: never written through
                     bad = "has a symbolic link in its path (%s)" % "/".join(parts[:i + 1])
-                elif p.exists() and (p.is_dir() if i == len(parts) - 1 else not p.is_dir()):
-                    bad = "has a %s where a %s belongs (%s)" % ("folder" if i == len(parts) - 1 else "file", "file" if i == len(parts) - 1 else "folder", "/".join(parts[:i + 1]))
+                elif i < len(parts) - 1 and p.exists() and not p.is_dir():
+                    bad = "has a file where a folder belongs (%s)" % "/".join(parts[:i + 1])
+                elif i == len(parts) - 1 and p.exists() and not p.is_file():  # a folder, a fifo, a socket, a device
+                    bad = "is not a regular file"
             if bad:
-                die("%s %s: nothing was written" % (rel, bad))
+                die("%s %s: nothing was written" % (shown, bad))
             generated = rel in ("UNMAPPED.md", "html/INDEX.md")  # generated lists: always rewritten
             if p.exists() and not a.force and not generated:
                 skip += 1
@@ -883,6 +893,10 @@ def _selftest_code_connect():
              "a.b.C": "a.b.C", " `Card` ": "Card", "1Up": None, "Card\nX": None, "A.": None, None: None}
     for raw, want in names.items():
         assert code_name(raw) == want, (raw, code_name(raw), want)
+    for kw in ("class", "default", "import", "<class />", "class.Foo", "await", "null"):
+        assert code_name(kw) is None, "a reserved word is not a component name: " + kw
+    assert code_name("Form.class") == "Form.class" and code_name("Default") == "Default" and code_name("classy") == "classy"
+    assert one_line("a\u200bb\u202ec\ufeffd\u2066e\u200f") == "abcde" and one_line("a\u200b \u2028 b") == "a b", "bidi and zero-width characters are removed"
     assert file_stem("a.b.C") == "a-b-C" and file_stem("Card") == "Card"
     assert npm_specifier("@acme/vue@1.2.0") == "@acme/vue" and npm_specifier("acme-ui") == "acme-ui"
     assert npm_specifier("acme-ui@2") == "acme-ui" and npm_specifier("./libs/ds-vue") is None
@@ -1011,7 +1025,7 @@ def _selftest_code_connect():
 
 
 def _selftest_export():
-    """The export command on a temp profile: files, counts, no overwrite, nothing half-written, escaping in the Markdown lists."""
+    """The export command on a temp profile: files, counts, no overwrite, nothing written when the plan or --out is refused, escaping in the Markdown lists."""
     import contextlib, io, tempfile
     d = Path(tempfile.mkdtemp(prefix="catalog-export-"))
     pd = d / "ds"
@@ -1159,6 +1173,30 @@ def _selftest_export():
     (out6g / "react").symlink_to("real", target_is_directory=True)
     code, o = go(out6g, "react", "acme-ui")
     assert code == 1 and o.startswith("ERROR:") and tree(out6g) == [], (o, tree(out6g))
+    # a file name over 255 bytes is refused before anything is written (a react code name, an html id)
+    long_comps = [comps[0], comp("long", "Long", react="A" * 300, node="6:6"), comp("b" * 300, "Long id", html=".acme-x", node="6:7"),
+                  comp("w", "Wide", html=".acme-w", node="6:8", react="Wide", vue="Wide")]
+    setup(long_comps)
+    for st in ("react", "html", "all"):
+        out9 = d / ("cc-long-" + st)
+        code, o = go(out9, st, "acme-ui")
+        assert code == 1 and o.startswith("ERROR:") and o.count("\n") == 1 and "longer than 255 bytes" in o and len(o) < 400 and tree(out9) == [], (st, o, tree(out9))
+    setup(comps)
+    # a reserved word is never written as a component name
+    setup([comp("k", "K", react="class", vue="default", node="1:1"), comp("f", "F", react="Form.class", node="1:2")])
+    out10 = d / "cc-reserved"
+    code, o = go(out10, "all", "acme-ui")
+    assert code == 0 and "react/Form-class.figma.ts" in tree(out10) and "vue" not in " ".join(tree(out10)), (o, tree(out10))
+    assert "- K (k) [react]: No code name for this stack" in (out10 / "UNMAPPED.md").read_text(encoding="utf-8"), o
+    setup(comps)
+    # a fifo or another file that is not regular is refused, also with --force (no hang)
+    if hasattr(os, "mkfifo"):
+        out11 = d / "cc-fifo"
+        (out11 / "react").mkdir(parents=True)
+        os.mkfifo(str(out11 / "react/Button.figma.ts"))
+        for force in (False, True):
+            code, o = go(out11, "react", "acme-ui", force=force)
+            assert code == 1 and o.startswith("ERROR:") and "not a regular file" in o and not (out11 / "UNMAPPED.md").exists(), (force, o)
     code, o = go("", "html")
     assert code == 1 and o.startswith("ERROR:") and "--out" in o, o
     # a duplicate file name is listed with the file that was kept
