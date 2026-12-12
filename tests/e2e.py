@@ -1430,6 +1430,16 @@ def main():
     run([PY, S / "document/scripts/catalog.py", "build"], d)
     out = run([PY, S / "document/scripts/catalog.py", "check"], d) + run([PY, S / "document/scripts/catalog.py", "find", "shell"], d)
     check("Catalog OK" in out and "[page pattern]" in out, "catalog build/check/find: page patterns kept in catalog.json", out)
+    # by-figma: a Figma instance (key, node written with "-", or name) finds its component; an unknown name says so
+    keep_json = cj.read_text()
+    run([PY, S / "document/scripts/catalog.py", "set", "button", "--figma-component", "Button", "--figma-key", "k1", "--figma-node", "1:2"], d)
+    out = run([PY, S / "document/scripts/catalog.py", "by-figma", "k1"], d)
+    check('"id": "button"' in out, "catalog by-figma: the component key finds the component", out)
+    out = run([PY, S / "document/scripts/catalog.py", "by-figma", "1-2"], d)
+    check('"id": "button"' in out, "catalog by-figma: a node id written with '-' finds the component", out)
+    out = run([PY, S / "document/scripts/catalog.py", "by-figma", "Nothing Here"], d)
+    check('No component maps to "Nothing Here"' in out and '"id"' not in out, "catalog by-figma: an unknown name says no component maps", out)
+    write(cj, keep_json)
     write(catmd, keep_cat)
     if not had_json:
         (d / "ds/acme/catalog.json").unlink()  # later steps see the profile as before
