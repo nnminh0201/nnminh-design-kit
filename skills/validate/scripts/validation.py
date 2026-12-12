@@ -125,6 +125,7 @@ import json
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -1621,6 +1622,114 @@ def cmd_parity(cfg, a):
     sys.exit(1 if n or e else 0)
 
 
+# ---------- craft: judge the facts of validate.js --craft against the limits of the DS ----------
+# Pure functions: no browser, no I/O. validate.js collects raw facts per view (sizes, weights, edges, gaps); the limits
+# come from kitconf.craft_limits (ds.json > craft over the kit defaults), so no threshold is written in JS.
+
+CRAFT_CODES = ("CR-01", "CR-02", "CR-03", "CR-04", "CR-05", "CR-06", "CR-07")
+CRAFT_SCALE_TOLERANCE = 0.5          # px: a rendered value this close to a DS scale value is on the scale
+CRAFT_PLACES = 3                     # places listed per row; the counts always cover every check
+CRAFT_ROLES = {"fontSize": "fontSize", "space": "spacing", "radius": "radius"}   # fact kind -> tokens.roles name
+
+
+def _num(v):
+    """12 -> '12', 12.25 -> '12.2' (short, for a place or a limit)."""
+    v = round(float(v), 1)
+    return str(int(v)) if v == int(v) else str(v)
+
+
+def _craft_where(view, sel):
+    return "%s · %s · %s · %s" % (view.get("screen", ""), view.get("state", ""), view.get("vp", ""), sel)
+
+
+def _craft_row(code, limit, source, checks):
+    """checks: [(failed: bool, place: str)] in the order found. N/A when nothing was checked; Pass when nothing failed;
+    Missing when every check failed; else Partly."""
+    failed = [pl for bad, pl in checks if bad]
+    n, f = len(checks), len(failed)
+    status = "N/A" if n == 0 else "Pass" if f == 0 else "Missing" if f == n else "Partly"
+    return {"code": code, "status": status, "checked": n, "failed": f, "places": failed[:CRAFT_PLACES], "limit": limit,
+            "source": source}
+
+
+def _craft_source(source, *keys):
+    return "ds.json" if all((source or {}).get(k) == "ds.json" for k in keys) else "default"
+
+
+def _craft_scale_row(views, source):
+    """CR-07: every rendered font size, spacing and radius against the DS scale (tokens.roles of the profile). A kind
+    whose role is missing in the profile is Can't tell, with the role named, never Pass. Always source "default": the
+    scale comes from the page, not from ds.json > craft."""
+    off, compared, blind, seen = [], 0, [], set()
+    for v in views:
+        scale = v.get("scale") or {}
+        rendered = v.get("rendered") or {}
+        for kind, role in CRAFT_ROLES.items():
+            items = rendered.get(kind) or []
+            if not items:
+                continue
+            values = scale.get(kind)
+            if not values:
+                if role not in seen:
+                    seen.add(role)
+                    blind.append("%s: no %s role in tokens.roles" % (role, role))
+                continue
+            for it in items:
+                compared += 1
+                if all(abs(float(it["px"]) - float(x)) > CRAFT_SCALE_TOLERANCE for x in values):
+                    off.append("%s: %s px" % (_craft_where(v, "%s %s" % (role, it.get("sel", ""))), _num(it["px"])))
+    status = "Deviates from the DS" if off else "Can't tell" if blind or compared == 0 else "Pass"
+    return {"code": "CR-07", "status": status, "checked": compared, "failed": len(off),
+            "places": (off or blind)[:CRAFT_PLACES], "limit": "on the DS scale (%s px)" % _num(CRAFT_SCALE_TOLERANCE),
+            "source": "default"}
+
+
+def craft_judge(views, limits, source):
+    """One row per code of CRAFT_CODES, in that order, always. views = the facts of validate.js --craft (one dict per
+    screen, state, width and mode); limits = kitconf.craft_limits(cfg)[0]; source = its [1] (key -> "default"|"ds.json").
+    Row = {code, status, checked, failed, places (<= 3), limit, source}. A row is "ds.json" only when every limit key its
+    rule reads came from ds.json."""
+    c1, c2, c3, c4, c5, c6 = [], [], [], [], [], []
+    m = limits["measure"]
+    for v in views or []:
+        for r in v.get("regions") or []:
+            sel = r.get("sel", "")
+            where = _craft_where(v, sel)
+            if r.get("sizes"):
+                c1.append((len(r["sizes"]) > limits["maxTypeSteps"], "%s: %d sizes" % (where, len(r["sizes"]))))
+            if r.get("weights"):
+                c2.append((len(r["weights"]) > limits["maxWeightSteps"], "%s: %d weights" % (where, len(r["weights"]))))
+            for col in r.get("columns") or []:
+                lefts = col.get("lefts") or []
+                if len(lefts) >= 2:
+                    drift = max(lefts) - min(lefts)
+                    c3.append((drift > limits["alignTolerancePx"],
+                               "%s: %s px drift" % (_craft_where(v, col.get("sel", sel)), _num(drift))))
+            for me in r.get("measures") or []:
+                cpl = me["charsPerLine"]
+                c4.append((not m["min"] <= cpl <= m["max"],
+                           "%s: %s characters" % (_craft_where(v, me.get("sel", sel)), _num(cpl))))
+            g = r.get("groups")
+            if g and g.get("inside") and g.get("between"):
+                inside, between = statistics.median(g["inside"]), statistics.median(g["between"])
+                # between / inside < ratio, written without a division so an inside gap of 0 cannot fail
+                c5.append((between < limits["groupGapRatio"] * inside,
+                           "%s: %s px between, %s px inside" % (where, _num(between), _num(inside))))
+            for h in r.get("headings") or []:
+                c6.append((h["above"] < limits["headingGapRatio"] * h["below"],
+                           "%s: %s px above, %s px below" % (_craft_where(v, h.get("sel", sel)), _num(h["above"]), _num(h["below"]))))
+    s = source or {}
+    return [
+        _craft_row("CR-01", "<= %d sizes" % limits["maxTypeSteps"], _craft_source(s, "maxTypeSteps"), c1),
+        _craft_row("CR-02", "<= %d weights" % limits["maxWeightSteps"], _craft_source(s, "maxWeightSteps"), c2),
+        _craft_row("CR-03", "<= %s px drift" % _num(limits["alignTolerancePx"]), _craft_source(s, "alignTolerancePx"), c3),
+        _craft_row("CR-04", "%s-%s characters" % (_num(m["min"]), _num(m["max"])), _craft_source(s, "measure"), c4),
+        _craft_row("CR-05", ">= %sx" % _num(limits["groupGapRatio"]), _craft_source(s, "groupGapRatio"), c5),
+        _craft_row("CR-06", "above >= %.1fx below" % limits["headingGapRatio"], _craft_source(s, "headingGapRatio"), c6),
+        _craft_scale_row(views or [], s),
+    ]
+
+
 def selftest():
     m = {"frames": {"F": "#d iframe"}, "screens": [
         {"id": "S01", "flow": "f1", "steps": [{"goto": "apps/a/index.html#/"}, {"wait": 300}]},
@@ -2026,6 +2135,86 @@ def selftest():
         assert "n/a" in (d / "docs/validation/a/changes/n3/before-after.md").read_text(encoding="utf-8")
     finally:
         globals()["diff"] = real_diff
+    # craft judging (pure functions on facts collected in the browser)
+    lim = json.loads(json.dumps(kitconf.CRAFT_DEFAULTS))
+    src_def = {k: "default" for k in lim}
+
+    def cview(regions, scale=None, rendered=None, screen="s01", state="default"):
+        return {"screen": screen, "state": state, "vp": 1280, "mode": "light", "regions": regions,
+                "rendered": rendered or {"fontSize": [], "space": [], "radius": []},
+                "scale": scale or {"fontSize": [12, 14, 16], "space": [4, 8], "radius": [4, 8]}}
+
+    def creg(sel="main", **kw):
+        r = {"sel": sel, "sizes": [], "weights": [], "columns": [], "measures": [], "groups": None, "headings": []}
+        r.update(kw)
+        return r
+
+    def crow(views, code, limits=lim, source=src_def):
+        rows = craft_judge(views, limits, source)
+        assert [x["code"] for x in rows] == list(CRAFT_CODES), rows
+        return next(x for x in rows if x["code"] == code)
+
+    r = crow([cview([creg(sizes=[12, 14, 16, 20, 24])])], "CR-01")
+    assert (r["status"], r["checked"], r["failed"], len(r["places"])) == ("Missing", 1, 1, 1), r
+    assert r["places"][0].startswith("s01 · default · 1280 · main: ") and r["limit"] == "<= 4 sizes" and r["source"] == "default", r
+    r = crow([cview([creg(sizes=[12, 14, 16, 20, 24]), creg("aside", sizes=[12, 14, 16])])], "CR-01")
+    assert (r["status"], r["checked"], r["failed"]) == ("Partly", 2, 1), r
+    assert crow([cview([creg(sizes=[12, 14, 16, 20])])], "CR-01")["status"] == "Pass", "4 sizes is within the limit"
+    r = crow([cview([creg(weights=[400, 500, 600, 700])])], "CR-02")
+    assert (r["status"], r["limit"]) == ("Missing", "<= 3 weights"), r
+    # a view with nothing visible: every row N/A, never Pass; exactly one row per code
+    rows = craft_judge([cview([])], lim, src_def)
+    assert [x["code"] for x in rows] == list(CRAFT_CODES), rows
+    assert all(x["status"] == "N/A" and x["checked"] == 0 and x["places"] == [] for x in rows if x["code"] != "CR-07"), rows
+    assert all(x["status"] == "N/A" for x in craft_judge([], lim, src_def) if x["code"] != "CR-07"), "no views"
+    # a region with no text: CR-01 and CR-02 have nothing to check
+    assert crow([cview([creg()])], "CR-01")["status"] == "N/A", "a region without sizes is not checked"
+    assert crow([cview([creg(columns=[{"sel": "a", "lefts": [0, 7, 0]}])])], "CR-03")["status"] == "Missing"
+    r = crow([cview([creg(columns=[{"sel": "a", "lefts": [0, 0.5]}])])], "CR-03")
+    assert (r["status"], r["limit"]) == ("Pass", "<= 1 px drift"), r
+    assert crow([cview([creg(columns=[{"sel": "a", "lefts": [3]}])])], "CR-03")["status"] == "N/A", "one block is not a column"
+    r = crow([cview([creg(measures=[{"sel": "p", "charsPerLine": 130}])])], "CR-04")
+    assert (r["status"], r["limit"]) == ("Missing", "45-90 characters"), r
+    assert crow([cview([creg(measures=[{"sel": "p", "charsPerLine": 70}])])], "CR-04")["status"] == "Pass"
+    assert crow([cview([creg(measures=[{"sel": "p", "charsPerLine": 30}])])], "CR-04")["status"] == "Missing", "too short"
+    r = crow([cview([creg(headings=[{"sel": "h2", "above": 4, "below": 24}])])], "CR-06")
+    assert (r["status"], r["limit"]) == ("Missing", "above >= 1.0x below"), r
+    assert crow([cview([creg(headings=[{"sel": "h2", "above": 24, "below": 8}])])], "CR-06")["status"] == "Pass"
+    assert crow([cview([creg(headings=[{"sel": "h2", "above": 0, "below": 0}])])], "CR-06")["status"] == "Pass", "below 0 passes"
+    r = crow([cview([creg(groups={"inside": [8, 8], "between": [10]})])], "CR-05")
+    assert (r["status"], r["limit"]) == ("Missing", ">= 1.5x"), r
+    assert crow([cview([creg(groups={"inside": [8, 8], "between": [24]})])], "CR-05")["status"] == "Pass"
+    assert crow([cview([creg(groups={"inside": [], "between": [24]}), creg("b", groups=None)])], "CR-05")["status"] == "N/A"
+    # places are capped at three, failures counted in full
+    r = crow([cview([creg("r%d" % i, sizes=[1, 2, 3, 4, 5]) for i in range(5)])], "CR-01")
+    assert (r["failed"], len(r["places"])) == (5, 3), r
+    # CR-07: rendered values against the DS scale, 0.5 px tolerance
+    r = crow([cview([creg()], rendered={"fontSize": [{"px": 13, "sel": "p"}], "space": [], "radius": []})], "CR-07")
+    assert r["status"] == "Deviates from the DS" and r["limit"] == "on the DS scale (0.5 px)" and r["source"] == "default", r
+    assert any("13" in x and "p" in x for x in r["places"]), r
+    r = crow([cview([creg()], rendered={"fontSize": [{"px": 14.3, "sel": "p"}], "space": [{"px": 8, "sel": "p"}], "radius": []})], "CR-07")
+    assert r["status"] == "Pass", r
+    r = crow([cview([creg()], scale={"fontSize": [12, 14], "space": [4], "radius": None},
+                    rendered={"fontSize": [{"px": 14, "sel": "p"}], "space": [], "radius": [{"px": 6, "sel": "b"}]})], "CR-07")
+    assert r["status"] == "Can't tell" and "radius" in " ".join(r["places"]), r
+    r = crow([cview([creg()], scale={"fontSize": [12], "space": [4], "radius": None},
+                    rendered={"fontSize": [{"px": 13, "sel": "p"}], "space": [], "radius": [{"px": 6, "sel": "b"}]})], "CR-07")
+    assert r["status"] == "Deviates from the DS", "a deviation outranks can't tell"
+    r = crow([cview([creg()])], "CR-07")
+    assert r["status"] == "Can't tell", "no rendered value to compare"
+    # source: ds.json only when every key the rule reads came from ds.json
+    src2 = dict(src_def, measure="ds.json", maxTypeSteps="ds.json")
+    assert crow([cview([creg()])], "CR-04", source=src2)["source"] == "ds.json"
+    assert crow([cview([creg()])], "CR-01", source=src2)["source"] == "ds.json"
+    assert crow([cview([creg()])], "CR-02", source=src2)["source"] == "default", "key absent from ds.json"
+    assert crow([cview([creg()])], "CR-03", source=src2)["source"] == "default"
+    assert crow([cview([creg()])], "CR-07", source=dict.fromkeys(src_def, "ds.json"))["source"] == "default", "CR-07 reads the page scale"
+    # limits are read from the argument, not hard-coded
+    lim2 = dict(lim, maxTypeSteps=2, measure={"min": 20, "max": 40}, alignTolerancePx=10)
+    assert crow([cview([creg(sizes=[1, 2, 3])])], "CR-01", limits=lim2)["limit"] == "<= 2 sizes"
+    assert crow([cview([creg(sizes=[1, 2, 3])])], "CR-01", limits=lim2)["status"] == "Missing"
+    assert crow([cview([creg(measures=[{"sel": "p", "charsPerLine": 30}])])], "CR-04", limits=lim2)["status"] == "Pass"
+    assert crow([cview([creg(columns=[{"sel": "a", "lefts": [0, 7]}])])], "CR-03", limits=lim2)["status"] == "Pass"
     print("validation.py selftest OK")
 
 
