@@ -51,7 +51,7 @@ Frame `Specs` to the right of the Wireflow board, 200px apart: horizontal auto l
 
 ### 3a. Find library resources (once per work item)
 - One `search_design_system` pass, limited (`includeLibraryKeys`) to the platform library. Collect the components (button, icon, app bar, toast, dialog, sheet, tag, input…) and variables: colour roles (bg, text, icon, stroke), spacing, radius, text styles.
-- Map CSS tokens to Figma variables by role and name: `ds.json > tokens.roles` gives the CSS prefix per role; the variable sits in the collections of `ds.json > figma.collections` with the same path (for example `--acme-text-secondary` → `text/secondary` in the semantic collection). No matching variable: list it under "no token"; never type a number.
+- Map CSS tokens to Figma variables by role and name: `python3 <kit>/scripts/figma_tokens.py to-variable <css token>...` prints the variable for each token (`ds.json > tokens.roles` gives the CSS prefix per role; the variable sits in the collections of `ds.json > figma.collections` with the same path, for example `--acme-text-secondary` → `text/secondary` in the semantic collection). It is the same table `prototype` uses in the other direction. No matching variable: list it under "no token"; never type a number.
 - The full spacing or radius scale: search returns only some steps. Read a whole library collection with `figma.teamLibrary.getVariablesInLibraryCollectionAsync(<variableSetKey>)` (the key is in any search result of that collection), then import the steps you need.
 - Import once per `use_figma` call: `importComponentByKeyAsync` / `importComponentSetByKeyAsync`, `importVariableByKeyAsync`, `importStyleByKeyAsync`. Never copy and detach library components.
 
@@ -82,10 +82,17 @@ Frame `Specs` to the right of the Wireflow board, 200px apart: horizontal auto l
 3. `pass: false`: fix exactly the listed issues and run again, until it passes or only user-accepted items remain (list each). `extra` screens: ask the user.
 4. Finish with one `get_screenshot` of the whole page (both boards) as evidence.
 
+### 4b. Compare with the prototype (after step 4 returns `pass: true`; informational)
+Reports; never blocks, and the comparison does not change `pass` of `spec_audit.py`. Never edit the Specs board or the prototype to shrink the figure.
+1. `get_screenshot` of each Specs frame at 1:1 (`maxDimension` = the frame's longer edge); download the images into the scratchpad. The shell cannot reach the screenshot host: ask the user to export the frames as PNG and give you the paths.
+2. Change name `<date>-<work item>-specs`. `python3 <kit>/skills/validate/scripts/validation.py snap --app <id> --name <change> --tag figma --image S01=<png> [--image S02=<png> …]` imports the frames; then `snap --tag after --screens <ids> --viewports <capture width>` shoots the prototype.
+3. `python3 <kit>/skills/validate/scripts/validation.py changes --app <id> --name <change> --left figma --right after` writes `figma-vs-build.md`.
+
 ## Step 5. Report
 - Figma link with the `node-id` of the page, the Wireflow board and the Specs board.
 - Flows and screens; step 4 result (`pass`, `totals`); library names and the DS version label of the prototype.
 - Table: `id | DS components used | local parts | outside DS | differences from the prototype`.
+- Step 4b: the path of `figma-vs-build.md` and how many screens differ (informational; not part of `pass`).
 - List separately: values rounded to the nearest token; parts not in the DS (suggest `contribute` when they repeat across work items); DS rules marked as intentional deviations or "to confirm" (keep them and repeat them).
 - Add a line to `kit.config.json > paths.changelog` (link, work item, screens, check result) when the user wants a record.
 
@@ -93,6 +100,7 @@ Frame `Specs` to the right of the Wireflow board, 200px apart: horizontal auto l
 - The source of truth is the prototype and the DS profile. Captures are for layout comparison only; never take colours or numbers from them.
 - Never put screenshots in place of UI on the Specs board; images belong on the Wireflow board only.
 - Never edit the DS library in Figma, and never create local variables or components to fill a gap. Report it.
+- The comparison of step 4b only reports; it does not change `pass`, and nothing is adjusted to fit it.
 - Never edit the prototype from this skill. A wrong screen: fix it with `prototype`, then recapture.
 - Audit change (criteria, exemptions): edit `assets/spec-audit.js` or `scripts/spec_audit.py` in the kit; it applies to every later work item. Library and collection names always come from `ds.json`, never from the template.
 

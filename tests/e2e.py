@@ -202,6 +202,16 @@ def main():
     check("## Step 3b" in ps and "$V snap" in ps and "$V changes" in ps and "before-after.md" in ps,
           "prototype SKILL.md: step 3b (before shots), the after shots and the changes file")
     check("$V snap" in vs and "$V changes" in vs, "validate SKILL.md names snap and changes")
+    # prototype and mockup: Figma frame of the DS as input, and the comparison (names only, never a file key)
+    ms = (S / "mockup/SKILL.md").read_text(encoding="utf-8")
+    check(all(x in ps for x in ("Figma frame of the project's DS", "figma_tokens.py to-token", "by-figma", "No token",
+                                "## Step 6c", "--left figma --right after", "figma-vs-build.md", "names only"))
+          and ps.find("## Step 6.") < ps.find("## Step 6c") < ps.find("## Step 7."),
+          "prototype SKILL.md: Figma frame input (step 1), step 6c between 6 and 7, report, names-only rule")
+    check("figma_tokens.py to-variable" in ms and "4b" in ms and "--left figma" in ms and "does not change `pass`" in ms,
+          "mockup SKILL.md: to-variable in 3a, check 4b with --left figma, the comparison does not change pass")
+    check(not re.search(r"figma\.com/(design|file|make|board)/[A-Za-z0-9]{12,}", ps + ms),
+          "prototype and mockup SKILL.md hold no Figma file key")
     check("every state of the listed screens" in ps and "own `viewports`" in ps and "every state of the listed screens" in vs,
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
