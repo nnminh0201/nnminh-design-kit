@@ -238,6 +238,14 @@ def main():
     for f in ("templates/CLAUDE.md", "skills/context/SKILL.md", "skills/explore/SKILL.md", "skills/prototype/SKILL.md",
               "skills/mockup/SKILL.md", "skills/document/SKILL.md", "skills/sync/SKILL.md", "skills/review/SKILL.md"):
         check("DESIGN.md" in (KIT / f).read_text(encoding="utf-8"), "%s mentions DESIGN.md" % f)
+    ds_skill = (S / "document/SKILL.md").read_text(encoding="utf-8")
+    cfg_doc = (KIT / "docs/config.md").read_text(encoding="utf-8")
+    check(all(w in ds_skill for w in ("export-code-connect", "figma-code-connect", "UNMAPPED.md", "never publishes")),
+          "document SKILL.md: the Code Connect export step, UNMAPPED.md, figma-code-connect and 'never publishes'")
+    check(all(w in cfg_doc for w in ("export-code-connect", "fileKey", "--import-from")),
+          "docs/config.md: export-code-connect, fileKey and --import-from")
+    check(not any(".figma.tsx" in x or re.search(r"\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{22}\b", x) for x in (ds_skill, cfg_doc)),
+          "document SKILL.md and docs/config.md: no .figma.tsx and no Figma file key shape")
     craft_text_checks()
     critique_craft_text_checks()
     prototype_craft_text_checks()
@@ -302,8 +310,8 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.21.0"] * 3 and "## 0.21.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.21.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.22.0"] * 3 and "## 0.22.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.22.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     shutil.rmtree(d / ".claude")
 
     # wave status file and the next step (waves.py, kitconf.py next, brief.skip)
@@ -1701,6 +1709,49 @@ def main():
     run([PY, S / "document/scripts/catalog.py", "build"], d)
     out = run([PY, S / "document/scripts/catalog.py", "check"], d) + run([PY, S / "document/scripts/catalog.py", "find", "shell"], d)
     check("Catalog OK" in out and "[page pattern]" in out, "catalog build/check/find: page patterns kept in catalog.json", out)
+    # catalogue: export-code-connect on the fixture profile (the file key is written for this test and restored)
+    cj_keep, dsj_keep = cj.read_text(encoding="utf-8"), dsj_p.read_text(encoding="utf-8")
+    cc_key = "E2e" + "Key" + "42"  # joined at run time: no file key is ever a literal of the repository
+    CAT = [PY, S / "document/scripts/catalog.py"]
+    for cid, comp, node in (("button", "Button", "1:2"), ("input", "Input", "3:4")):
+        run(CAT + ["set", cid, "--figma-component", comp, "--figma-key", "k-" + cid, "--figma-node", node], d)
+    cdata = json.loads(cj.read_text(encoding="utf-8"))
+    for c in cdata["components"]:  # the preset's code cells read "Button (button)": give the two components plain names
+        if c["id"] in ("button", "input"):
+            c["code"]["react"] = c["code"]["vue"] = c["name"] = c["figma"]["component"]
+    write(cj, json.dumps(cdata, indent=1))
+    write(dsj_p, json.dumps(dict(json.loads(dsj_keep), figma=dict(json.loads(dsj_keep)["figma"], libraries=[
+        {"name": "Acme web", "platform": "web", "fileKey": cc_key}]))))
+    cc = d / "cc-out"
+    cc_re = r"(\d+) written \u00b7 (\d+) skipped \(already there\) \u00b7 (\d+) without mapping"
+    out = run(CAT + ["export-code-connect", "--out", cc / "r", "--stack", "react", "--import-from", "acme-ui"], d)
+    ln = out.splitlines()
+    m = re.fullmatch(cc_re, ln[0])
+    check(len(ln) == 3 and m and m.groups()[:2] == ("2", "0") and ln[1] == "Files: %s" % (cc / "r")
+          and ln[2] == "%s without mapping: %s/UNMAPPED.md" % (m.group(3), cc / "r"), "export-code-connect: three lines of output", out)
+    ts = (cc / "r/react/Button.figma.ts").read_text(encoding="utf-8")
+    check("// url=https://www.figma.com/design/%s/acme?node-id=1-2\n" % cc_key in ts and "// source=acme-ui\n" in ts
+          and "figma.code`<Button />`" in ts and "import { Button } from \"acme-ui\"" in ts and "id: \"button\"" in ts
+          and (cc / "r/react/Input.figma.ts").is_file(), "export-code-connect: parserless react template from the catalogue", ts)
+    um = (cc / "r/UNMAPPED.md").read_text(encoding="utf-8")
+    check(um.count("\n- ") == int(m.group(3)) and "- Tabs (tabs): No Figma mapping" in um and "figma-code-connect skill" in um,
+          "export-code-connect: UNMAPPED.md lists every component without a mapping", um)
+    out = run(CAT + ["export-code-connect", "--out", cc / "r", "--stack", "react", "--import-from", "acme-ui"], d)
+    check(out.startswith("0 written \u00b7 2 skipped (already there)"), "export-code-connect: a second run keeps the existing files", out)
+    out = run(CAT + ["export-code-connect", "--out", cc / "v", "--app", "acme-vue", "--import-from", "acme-ui"], d)
+    check((cc / "v/vue/Button.figma.ts").is_file() and not (cc / "v/react").exists(), "export-code-connect: --app picks the stack of the app", out)
+    out = run(CAT + ["export-code-connect", "--out", cc / "x", "--app", "acme-vue"], d, expect=1)
+    check(out.startswith("ERROR:") and "--import-from" in out and not (cc / "x").exists(), "export-code-connect: vue without a specifier, nothing written", out)
+    out = run(CAT + ["export-code-connect", "--out", cc / "h", "--stack", "html"], d)
+    idx = (cc / "h/html/INDEX.md").read_text(encoding="utf-8")
+    check(len(out.splitlines()) == 3 and (cc / "h/html/button.html").is_file() and "| Button | 1:2 |" in idx and "| Input | 3:4 |" in idx
+          and "Figma component | node | snippet" in idx and cc_key not in idx, "export-code-connect: html snippets and INDEX.md", out + idx)
+    check("export-code-connect" in run(CAT + ["--help"], d), "export-code-connect: listed in --help")
+    gr = subprocess.run(["git", "grep", "-lFI", "--untracked", cc_key], cwd=KIT, capture_output=True, text=True)
+    check(gr.returncode == 1 and not gr.stdout, "export-code-connect: no file key in the kit repository", gr.stdout)
+    write(cj, cj_keep)
+    write(dsj_p, dsj_keep)
+    shutil.rmtree(cc)
     # by-figma: a Figma instance (key, node written with "-", or name) finds its component; an unknown name says so
     keep_json = cj.read_text()
     run([PY, S / "document/scripts/catalog.py", "set", "button", "--figma-component", "Button", "--figma-key", "k1", "--figma-node", "1:2"], d)

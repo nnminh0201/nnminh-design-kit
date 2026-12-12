@@ -60,6 +60,9 @@ Read `ds.json` first; paths below are its defaults (see `docs/config.md` of the 
    - The project has a DESIGN.md (`paths.design`): `python3 <kit>/skills/context/scripts/design.py update` refreshes its generated index from the profile and catalogue, then `design.py check`. Report a WARN about a token the bundle no longer defines; never edit the confirmed sections (that needs a decision, `context`).
    - Retiring a component: never delete it in the same version. `catalog.py set <id> --status deprecated --replaced-by <id> --reason "..."`, note it in the changelog, run `review` (its scan lists apps still using it), remove it in a later major version.
    - Figma mapping and usage rules: `catalog.py set <id> --figma-component "..." --figma-key <key> --figma-node <id> --use "..." --avoid "..."`, only from facts you read in Figma or that the user stated.
+   - Code Connect files from those mappings: `catalog.py export-code-connect --out <dir> --stack <react|vue|html|all>` writes `<Component>.figma.ts` templates (react, vue) and HTML snippets with an index, and lists every component it left out in `UNMAPPED.md` (`--help` has the options). Report the "without mapping" figure and what `UNMAPPED.md` says; never fill a gap by guessing.
+     - Import: React always needs `--import-from`. Vue needs it too unless `ds.json > components.vue.package` is an npm name; a path needs it, and so does a one-word folder alias (the command cannot tell it from an npm name). React and Vue also need `ds.json > figma.libraries[].fileKey`.
+     - Code cell: the component's react or vue cell in `catalog.md` must be a plain component name (`Button`, `<Button>`, `Form.Item`). `Button (button)` or a list of names is listed as "no code name for this stack", so on an unedited shadcn preset only HTML exports.
 6. **Update the shared docs in the same change** (same branch, same PR): `catalog.md` for components and variants, `rules.md` for rules and deviations, foundation docs for tokens, the "What's new" page for the version. Do not wait to be asked.
 7. **Test** (below), including the contrast table.
 8. **Report**: what changed, docs updated, version, apps still on the old version; propose `sync` for the apps.
@@ -81,6 +84,7 @@ Never commit, push or publish from a script. Work on a branch and open a PR only
 
 Use when the user shares a Figma link or file key of the design system. Read `references/figma-sync.md` and follow it: batches with a manifest on disk, normalise names to `ds.json > tokens.prefix`, diff by code, protect the deviations in `rules.md`, show the diff before applying wide changes.
 Cannot read Figma (no access, no connector) → say so and stop at the part you can compare; never fill from memory.
+Last step, once the mappings are in `catalog.json`: `catalog.py export-code-connect --out <dir> --stack <react|vue|html|all>` (step 5 has the details) and report what `UNMAPPED.md` lists.
 
 ## Write DS docs
 
@@ -118,6 +122,7 @@ Zip as `<ds.name>-<version>.zip` only when asked; scripts never send it.
 - Never overwrite a protected deviation from `rules.md` silently; list it.
 - Never invent a token name; unmatched names go to "Needs design confirmation".
 - Facts in docs come from the source or are marked "Unconfirmed".
+- The Code Connect export is a starting point: the property mapping and publishing (`figma connect publish`) are the user's work or the `figma-code-connect` skill's. `document` never publishes and never calls Figma for it; re-running keeps existing `.figma.ts` and `.html` files unless `--force` (hand edits are then lost), while `UNMAPPED.md` and `html/INDEX.md` are always rewritten.
 
 ## Record the wave
 Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which document` prints one wave id (several plans in flight: add `--plan <file>` when `next` or `define` named one, else `--app <id>`): say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> document`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.

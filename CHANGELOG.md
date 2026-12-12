@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.22.0 · 2026-12-12
+The catalogue holds the Figma component, key and node of each DS component, but a developer who wanted Code Connect had to retype every mapping by hand. `document` now turns those mappings into Code Connect files and lists the components it could not map.
+
+Added
+- `catalog.py export-code-connect --out <dir> [--stack react|vue|html|all] [--app <id>] [--import-from <specifier>] [--force]` reads `catalog.json > figma` and `ds.json` and writes `react/<Name>.figma.ts`, `vue/<Name>.figma.ts`, `html/<id>.html`, `html/INDEX.md` and `UNMAPPED.md` under `--out`. `--stack` defaults to the stack of `--app`, else of the project. Output is three lines: counts written, skipped and without mapping; the folder; the path of `UNMAPPED.md`. An existing component file is kept unless `--force`; `UNMAPPED.md` and `html/INDEX.md` are always rewritten. Any `ERROR:` found while checking the plan and `--out` leaves nothing written (a failure while writing, such as a full disk, can still leave some files). A deprecated component, a component without a `figma` entry, a code cell that is not a plain component name, a missing node, a missing file key and a file-name clash are listed in `UNMAPPED.md` with the reason. Figma and catalogue text is escaped before it goes into a comment, a string, a URL or a Markdown cell.
+- `locales/en/document.json` and `locales/vi/document.json`: the text of `UNMAPPED.md` and `INDEX.md`.
+- `document` step 5 bullets for the export (import specifier, code cell), a last step in "Sync from Figma", and a line in Rules (the export is a starting point; the skill never publishes).
+- `docs/config.md`: the `catalog_json` row names the export, the `figma` row describes `figma.libraries[].fileKey` and the Vue import specifier.
+
+Not done on purpose
+- No property mapping: the template has the component and its import only; the DS variants are not turned into props.
+- No call to the Figma connector and no publishing (`figma connect publish` stays with the developer).
+- No `.figma.tsx` and no `figma.connect()`: the files are parserless `.figma.ts` templates.
+- No change of the structure of `catalog.json` or `ds.json`, no new rule and no new config key.
+- An unedited shadcn preset profile exports only HTML: its code cells (`Button (button)`) are not plain component names, so React and Vue components are listed as "no code for this stack".
+
+Upgrade
+- A kit update brings it. A project changes nothing.
+- Fill `ds.json > figma.libraries[].fileKey` (first `web` library) to get React and Vue files; without it only HTML exports.
+- React always needs `--import-from`; Vue needs it unless `components.vue.package` is an npm name.
+- Complete the properties with the `figma-code-connect` skill, then publish.
+
+Tests: `catalog.py --selftest` (name, escaping and URL helpers, `plan_export`, `plan_all`, `cmd_export` on a temp profile, locale key parity) and `tests/e2e.py` (the command on the fixture project: three-line output, React template, `UNMAPPED.md`, re-run, `--app`, missing specifier, HTML and `INDEX.md`, no file key in the repository; the skill and config text; the version).
+
 ## 0.21.0 · 2026-12-12
 A designer often hands over a Figma frame of the project's own DS, and `prototype` could only treat it as a reference image: layout and ideas, no variables, no components, and no way to see how far the build drifted from the frame. `prototype` now takes such a frame as an input, maps its variables to tokens and its instances to components by name, never by value, and writes one Markdown file that puts the build next to the frame. `mockup` compares its Specs board with the prototype the same way.
 

@@ -1,0 +1,15 @@
+{
+  "document.unmapped.title": "Components without a Code Connect mapping",
+  "document.unmapped.noFigma": "No Figma mapping in the catalogue (catalog.json > figma).",
+  "document.unmapped.deprecated": "Deprecated, replaced by {replacedBy}; not exported.",
+  "document.unmapped.noCode": "No code name for this stack in the catalogue.",
+  "document.unmapped.noNode": "No Figma node id in the catalogue (figma.node).",
+  "document.unmapped.noFileKey": "No Figma file key (ds.json > figma.libraries[].fileKey).",
+  "document.unmapped.duplicate": "Same file name as another component ({file}); only the first one is exported.",
+  "document.unmapped.noSpecifier": "Stack skipped: no import specifier; pass --import-from <specifier>.",
+  "document.unmapped.next": "Complete the property mapping with the figma-code-connect skill, then publish.",
+  "document.index.title": "HTML snippets for Figma components",
+  "document.index.component": "Figma component",
+  "document.index.node": "node",
+  "document.index.snippet": "snippet"
+}
