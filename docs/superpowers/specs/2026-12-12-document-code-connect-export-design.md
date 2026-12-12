@@ -1,6 +1,6 @@
 # Export `catalog.json > figma` as Code Connect files
 
-Date: 2026-12-12 · Size: small to medium (PR 3 of 3) · Status: waiting for approval · Branch: `feat/document-code-connect-export` · Version: 0.22.0
+Date: 2026-12-12 · Size: small to medium (PR 3 of 3) · Status: approved 2026-12-12 (defaults of "Needs your decision" and "Calls I made") · Branch: `feat/document-code-connect-export` · Version: 0.22.0
 
 ## Intent
 `catalog.json` already stores, per component, a `figma` entry (`component`, `key`, `node`) that `mockup` reads to find the library component. Nothing turns it into Code Connect, so a developer who opens the DS in Figma Dev Mode sees no code for a DS component, even though the kit knows which code component it is. `catalog.py export-code-connect` writes the Code Connect files from facts the catalogue already holds, and lists the components that have no mapping.
