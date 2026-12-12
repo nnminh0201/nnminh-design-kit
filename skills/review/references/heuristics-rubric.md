@@ -2,7 +2,7 @@
 
 Drawn from `critique-rubric` of the impeccable skill (Apache-2.0), based on Nielsen's ten usability heuristics, rewritten for prototypes built with a DS.
 Read it in the critique mode of `review` ([critique.md](critique.md)) and in `explore` when comparing directions; use it with `validate` [a11y-web.md](../../validate/references/a11y-web.md) (and [a11y-mobile.md](../../validate/references/a11y-mobile.md), `prototype` [states-and-edge-data.md](../../prototype/references/states-and-edge-data.md)).
-This rubric scores **experience**, not style: colour, font, radius and spacing follow the DS and Figma; a difference there is written "deviates from the DS" or "deviates from Figma".
+This rubric scores **experience**, not style: colour, font, radius and spacing follow the DS and Figma; a difference there is written "deviates from the DS" or "deviates from Figma". Visual craft inside the DS (hierarchy, spacing rhythm, alignment, density, typography) is [craft.md](craft.md).
 
 ## 1. Ten heuristics, each scored 0–4
 Scale: **4** no problem · **3** minor, does not get in the way · **2** slows down or confuses, can be worked around · **1** many people will get stuck · **0** blocks the task or loses data.

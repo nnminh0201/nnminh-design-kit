@@ -17,7 +17,7 @@ const DEFAULTS = {
   deploy: { type: 'none', site: null },
   sync: { command: null, check: null, prepare: null, post: null },
   review: { extraChecks: [] },
-  prototype: { post: null },
+  prototype: { post: null, craftPass: true },
   define: { messageCalls: ['toast', 'showToast', 'alert', 'confirm', 'prompt', 'notify', 'snackbar', 'showError', 'showMessage',
     'setCustomValidity'], storageCalls: [], storagePrefix: null },
   figma: { imageSuffix: null, adoptSuffixes: [] },
@@ -27,6 +27,8 @@ const DEFAULTS = {
   rules: { categories: {}, groups: [] },
   paths: { changelog: 'CHANGELOG.md', plans: 'docs/plans', audits: 'docs/audits', explorations: 'docs/explorations', context: 'product-context', validation: 'docs/validation', verify: 'docs/verify', rules: 'rules' },
 };
+const CRAFT_DEFAULTS = { maxTypeSteps: 4, maxWeightSteps: 3, alignTolerancePx: 1, measure: { min: 45, max: 90 },
+  groupGapRatio: 1.5, headingGapRatio: 1.0, regions: [] };
 const DS_DEFAULTS = {
   label: null, version: '0.0.0', platforms: ['web'],
   tokens: { prefix: '--ds-', roles: {}, scale: {}, file: 'tokens.json', ignorePrefixes: [] },
@@ -34,7 +36,7 @@ const DS_DEFAULTS = {
   version_label: { text: '{label} {version}', meta: 'ds-version' },
   theming: {}, breakpoints: { compact: 0, medium: 600, expanded: 840 }, icons: {},
   catalog: 'catalog.md', catalog_json: 'catalog.json', rules: 'rules.md', changelog: null, review: { genericClasses: [] }, library: {},
-  figma: { libraries: [], collections: {}, modes: {} }, preset: {}, patterns: [],
+  figma: { libraries: [], collections: {}, modes: {} }, preset: {}, patterns: [], craft: CRAFT_DEFAULTS,
 };
 
 function merge(base, over) {
