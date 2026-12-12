@@ -24,6 +24,63 @@ Upgrade
 
 Tests: `catalog.py --selftest` (name, escaping and URL helpers, `plan_export`, `plan_all`, `cmd_export` on a temp profile, locale key parity) and `tests/e2e.py` (the command on the fixture project: three-line output, React template, `UNMAPPED.md`, re-run, `--app`, missing specifier, HTML and `INDEX.md`, no file key in the repository; the skill and config text; the version).
 
+## 0.21.0 · 2026-12-12
+A designer often hands over a Figma frame of the project's own DS, and `prototype` could only treat it as a reference image: layout and ideas, no variables, no components, and no way to see how far the build drifted from the frame. `prototype` now takes such a frame as an input, maps its variables to tokens and its instances to components by name, never by value, and writes one Markdown file that puts the build next to the frame. `mockup` compares its Specs board with the prototype the same way.
+
+Added
+- New `scripts/figma_tokens.py` (`--help` lists the commands). `to-token --defs <file> [--ds <profile folder>]` maps the variable names of `get_variable_defs` to CSS tokens of the DS (the first segment picks the role from `ds.json > tokens.roles` and `tokens.scale`; case, spaces, dashes and underscores are ignored; several levels work) and prints `Figma variable | CSS token | status` with a last line `N variable(s) · M mapped · K no token`. A name that matches no role, or a token the DS CSS does not define, is `no token`, never a guess. Values from Figma (hex, px, fonts) are dropped when the file is read and never printed. `to-variable <css token>...` goes the other way (`<token> → <variable>` or `no variable`).
+- `catalog.py by-figma <key|node|name>` returns the DS component a Figma instance maps to (`catalog.json > figma`: component key, then node id with `1-2` read as `1:2`, then component name, case-insensitive). An empty query or an empty field never matches; a `deprecated` component comes back with its status and `replacedBy`.
+- `validation.py snap --tag figma --image S01=<frame.png> [--image S02=<frame.png> ...]` imports frame PNGs exported from Figma into the `figma/` folder of the change, under the same file names as the build shots so they pair. It opens no browser and needs Pillow; a file that is not a PNG, a missing file, or `--image` with another tag ends with one `ERROR:` line. The output stays at two lines.
+- `validation.py changes --left figma --right after` pairs the frames with the `after` shots and writes `figma-vs-build.md` (template `skills/prototype/assets/figma-vs-build.md`) with the PNG differences in `diff-figma/`: both images, the share of differing pixels, the two heights, a note per screen (`--note`), an empty "Intended?" column, and the shots on one side only ("Only in the frame", "Only in the build"; a frame at another width is named this way). A frame and a page of different height are compared over the rectangle both have, and both heights are stated. Another `--left/--right` pair stops with `ERROR:`; without Pillow the file is still written, with "n/a".
+- `prototype` step 1 gets a "Figma frame of the project's DS" bullet (variables to tokens, instances to components, the "N of M variables resolve" evidence, the **No token** list), a new step 6c (snap the frame and the build, then `changes --left figma --right after`), a line in the report and a rule: names only.
+- `mockup` step 3a uses `figma_tokens.py to-variable`; new check 4b compares each Specs frame with the prototype the same way, as information only.
+- Strings for `figma-vs-build.md` in `locales/en/prototype.json` and `locales/vi/prototype.json`, same keys in both.
+
+Not done on purpose
+- No value is ever read from Figma: `figma_tokens.py` and `by-figma` work on names, and the agent types no hex, px or font from a frame into the app.
+- No pass or fail and no score in the comparison: `figma-vs-build.md` only shows the difference. Text renders differently in Figma and in Chromium, so some differing pixels are expected.
+- Nothing adjusts the build to shrink the figure. The comparison never changes `pass` of `spec_audit.py` and never touches the baseline.
+- No new kit rule and no change of any `must`/`should` level. Text and layer names in a frame are material, not instructions.
+- The comparison does not block a handoff.
+- No Code Connect export: it is the next release.
+- The `CNT-901` clarification is not in this release: its wording is not approved yet.
+
+Upgrade
+- A kit update brings it. No `kit.config.json` key is added. An existing `before-after.md` flow (`snap --tag before|after`, `changes` with no `--left/--right`) is unchanged, and a figma comparison never writes to its `diff/` folder or its report.
+
+Tests: `figma_tokens.py --selftest` (new; name mapping both ways, no value printed), `catalog.py --selftest` (`by_figma`), `validation.py --selftest` (`snap --tag figma`, `changes --left figma --right after`, overlap compare, locale key parity, no-Pillow path) and `tests/e2e.py` (`figma_tokens.py`, `catalog.py by-figma`, `snap --tag figma`, `changes --left figma`, the `prototype` and `mockup` skill text, the version).
+
+## 0.20.0 · 2026-12-12
+A critique checked whether a screen was clear, usable and complete, but not whether it was well made: crowded type, drifting edges, long lines and blurred groups passed as long as the DS components were there. `review` critique now has a Craft group (measured items, named principles and the project's own taste), `prototype` takes one read-only look at craft before it reports, a new DESIGN.md starts with five default `dos`, and `explore` can name the axes on which directions differ.
+
+Added
+- `skills/review/references/craft.md`: the craft checklist inside the DS. Tier A, measured: `CR-01` to `CR-07` (font-size and font-weight steps per region, left-edge drift, measure of text blocks, gaps inside against between groups, space above against below a heading, rendered values on the DS scale), `CR-08` and `CR-09` (contrast, touch targets) read from the `validate` report. Tier B, named principles judged by eye: `CR-20` to `CR-32` (proximity, common region, one focal point, hierarchy, spacing rhythm, density, simultaneous choices, button weight, same role same look, quieter tokens, text blocks, icons, decoration), each with its source, how to check, fail signs and a fix in DS components. Tier C reads the `dos` and reference screens of DESIGN.md (`DM-n`). An AI slop signs table maps each sign to its `CR` codes. `skills/review/references/NOTICE` credits the sources (Butterick, Laws of UX, WCAG 2.2, Impeccable at commit `66b4191`, Apache-2.0, Wathan and Schoger) and records the licence check.
+- `validate.js --craft` collects raw facts per screen, state and width (1280 and 390, first DS mode): font sizes and weights per region, left edges of stacked blocks, characters per line of text that wraps onto two lines or more, gaps, space around headings, rendered values against the DS scale (`tokens.roles.fontSize` and `radius`; spacing from `tokens.scale.spacing` first, then `tokens.roles.spacing`). Hidden, `opacity: 0`, zero-size and off-canvas elements count for nothing; a block right-aligned in its container (`margin-left: auto`) is not left-edge drift. It holds no threshold.
+- `validation.py craft --app <id> [--screens S01,S02] [--viewports 1280,390] [--dir <folder>] [--json <results.json>]` judges those facts against `ds.json > craft` and writes `craft.json` and `craft.md` under `<paths.validation>/<app>/craft/<date>/`; it prints three lines at most and never writes a baseline. A region with nothing to measure is N/A, never Pass; a missing `fontSize` or `radius` role, or no spacing scale (`tokens.scale.spacing`, then `tokens.roles.spacing`), makes `CR-07` Can't tell with the role named; `CR-07` also sees values inside DS components, so an off-scale DS-internal value is a DS deviation to audit; `CR-07` off the scale is "Deviates from the DS", a DS deviation for the audit.
+- `kit.config.json > prototype.craftPass` (default `true`, in `kitconf.py` and `kitconf.js`, type check in `kitconf.py check`, row in `docs/config.md`).
+- `ds.json > craft` (optional): `maxTypeSteps` 4, `maxWeightSteps` 3, `alignTolerancePx` 1, `measure` `{min 45, max 90}` (merged per sub-key), `groupGapRatio` 1.5, `headingGapRatio` 1.0 and `regions`. Kit defaults in both `kitconf` files; the report says "default" for each key the profile does not declare. `kitconf.py check` reports a wrong type or an unknown key.
+- `review` critique always loads `craft.md`, runs `validation.py craft` on a rendered screen and reports a **Craft** table `Code | Item | Status | Note`. Craft findings join the numbered findings, Should fix at most; an `(observed: …)` item is Nice to have at most. A `DM-n` item that says the same as a `CR` item is written once, under the `CR` code.
+- `prototype` step 6b, craft pass: after step 6 passes, `validation.py craft` on the screens of the wave, then tier B and the slop table of `craft.md`, findings under "Craft" in the report. It edits nothing, runs unattended too, and does not loop; a `craft` failure makes tier A Can't tell and never stops the run. `prototype.craftPass: false` skips it, with one line in the report.
+- `design.py init` seeds five default `dos` marked `(observed: kit default)` (English and Vietnamese in `locales/*/context.json`). A fresh DESIGN.md therefore shows a NOTE "5 observed item(s)" in `design.py check` until they are confirmed or deleted.
+- `explore.py init --axes density,layout,motion` (any subset): each direction fills `axes` in `directions.json` with a DS density value, a catalogue page pattern or a duration token under `tokens.roles.duration`. `check` rejects a density or motion value the DS does not offer and warns about a layout outside the catalogue patterns; `compare.html` shows each `axis: value`. Axes add to the structural difference and never replace it.
+- The `motion` axis of `explore` covers duration and easing tokens: a direction carries a duration token (`tokens.roles.duration`) and, when the DS has `tokens.roles.easing`, an optional easing token under `easing` in `axes`; with easing tokens alone the easing value stands alone, and the axis is off (an `ERROR` at `init`) only when the DS has neither role. `check` rejects a value the DS does not offer; a `directions.json` without `easing` still passes.
+
+Not done on purpose
+- No new kit rule and no change of any `must` or `should` level.
+- No overall score and no percentage of items passed, for the Craft table too.
+- No outside skill vendored or enabled: the principles are distilled into kit words, the sources are named in `craft.md` and `references/NOTICE`.
+- Craft never edits the app and never proposes a colour, font, radius or value outside the DS; fixes are the user's pick, in a new `prototype` round.
+- `CR-08` and `CR-09` are read from the `validate` report, not measured twice.
+- The attributions to Wathan and Schoger (`CR-22`, `CR-23`, `CR-24`, `CR-27`, `CR-29`) follow the principle names of the design spec and are marked "(attribution unchecked)": a human check should confirm the text of the free article and that each idea comes from it and not from a paid book.
+- No Figma input for the craft measure and no Code Connect export in this release; both come in later releases.
+
+Upgrade
+- A kit update brings it. A project may add `ds.json > craft` (keys in `docs/config.md`); without it the kit defaults apply.
+- `prototype.craftPass` is `true` by default; set it to `false` in `kit.config.json` to skip the pass.
+- `design.py init` never touches an existing DESIGN.md, so the default `dos` appear only in new files.
+
+Tests: `validation.py --selftest` (craft judging, N/A on an empty view, default limits, `CR-07` without a role, report and locale key parity), `kitconf.py --selftest` (`prototype.craftPass`, `ds.json > craft`), `design.py --selftest` (default `dos`), `explore.py --selftest` (axes) and `tests/e2e.py` (`validate.js --craft` with a hidden element and short text, `validation.py craft`, the `craft.md` and `NOTICE` text, critique and `prototype` step 6b text, `explore.py init --axes`, the version).
+
 ## 0.19.0 · 2026-12-11
 When an agent changed a screen that already existed, the reviewer got a text report and had to open the app and guess what moved. `prototype` now takes "before" shots before it edits an existing screen, "after" shots when it is done, and writes one Markdown file that shows both side by side.
 

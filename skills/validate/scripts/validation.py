@@ -96,13 +96,34 @@ Every command takes --dir <folder>: plan, runs and baseline there instead of <pa
   validation.py baseline --app <id> [--run <run folder>]
       Accept the screenshots of a run (default: the latest) as the new baseline. Only after a human looked.
   validation.py snap --app <id> --name <change> --tag before|after [--screens S01,S02] [--viewports 1280,390] [--url <entry>] [--force]
+  validation.py snap --app <id> --name <change> --tag figma --image S01=<frame.png> [--image S02=<frame.png> ...]
       Screenshots of the screens a change touches (validate.js --shots-only: no checks, no flows, the first DS mode) into
       <paths.validation>/<app>/changes/<change>/<tag>/ (or <artifacts>/<app>/changes/<change>/<tag>/). The before shots of a name are
       kept: a second snap --tag before stops unless --force. Never touches the baseline.
+      --tag figma opens no browser: it imports frame PNGs (exported from Figma at 1:1) as <figma>/<screen>__default__<width>__<first DS
+      mode>.png, the name of a build shot, so that changes can pair them with the after shots. Needs Pillow; importing a screen again
+      replaces its file; a file Pillow cannot read as a PNG stops the command with nothing written.
   validation.py changes --app <id> --name <change> [--note S01="what changed"]...
       Pairs the before and after shots of a change, compares them with the same pixel rule as run, writes diff/ for the shots that
       changed and before-after.md (template skills/prototype/assets/before-after.md): a table with both images, the share of changed
       pixels, your note per screen and an empty "Intended?" column for the reviewer; unchanged shots are one line without images.
+  validation.py changes --app <id> --name <change> --left figma --right after [--note S01="what changed"]...
+      Pairs the frames of snap --tag figma with the after shots by name and writes figma-vs-build.md (template
+      skills/prototype/assets/figma-vs-build.md; never before-after.md) with the PNG differences in diff-figma/ (never diff/): both
+      images, the share of differing pixels over the area both have (a frame and a page of different height are compared over the
+      shared top-left rectangle), the heights, your note and an empty "Intended?" column. A shot on one side only is listed as "Only in
+      the frame" or "Only in the build" (a frame at another width has another name, so it shows up this way, with the other widths
+      named). It only reports: no pass or fail, no score, nothing is adjusted and the baseline is not touched. The pairs are
+      before/after (default) and figma/after; any other pair stops with ERROR. Without Pillow the file is written with n/a.
+  validation.py craft --app <id> [--screens S01,S02] [--viewports 1280,390] [--url U] [--json <results.json>] [--artifacts <dir>]
+      Measure the craft items CR-01 to CR-07 for review critique and prototype step 6b: validate.js --craft collects facts
+      per screen, state and width (first DS mode; font sizes and weights per region, left edges, characters per line of
+      text that wraps, gaps, space around headings, rendered values and the DS scale of tokens.roles), and this script
+      judges them against ds.json > craft (kit defaults for the keys it does not declare: "default" in the report).
+      Writes <paths.validation>/<app>/craft/<YYYY-MM-DD>/craft.json and craft.md; prints three lines at most. --json:
+      judge the facts of an earlier validate.js --craft run, no browser; the report meta (viewports, mode label) then
+      shows this run's --viewports default and first DS mode, not those of the earlier run. Never writes a baseline or a
+      screenshot.
   validation.py report --app <id> [--run <run folder>] [--waivers <file>] [--compare <run|report.json|none>]
       Rebuild report.md from a run's results.json (for example after changing the threshold).
 
@@ -125,6 +146,7 @@ import json
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -523,14 +545,21 @@ def cmd_init(cfg, a):
 
 # ---------- diff ----------
 
-def diff(base, new, out_png, threshold, min_px):
+def diff(base, new, out_png, threshold, min_px, overlap=False):
+    """Pixel difference of two PNGs. Sizes that differ are a "size" result, unless overlap: then the shared top-left rectangle is
+    compared (pct over that rectangle) and the result carries "sizes": [[w, h], [w, h]] (figma-vs-build: a frame and a page rarely
+    have the same height)."""
     try:
         from PIL import Image, ImageChops
     except ImportError:
         return {"status": "skipped", "why": "Pillow not installed"}
     a, b = Image.open(base).convert("RGB"), Image.open(new).convert("RGB")
+    sizes = [list(a.size), list(b.size)]
     if a.size != b.size:
-        return {"status": "changed", "why": "size %dx%d → %dx%d" % (a.size + b.size), "pct": None}
+        if not overlap:
+            return {"status": "changed", "why": "size %dx%d → %dx%d" % (a.size + b.size), "pct": None}
+        box = (0, 0, min(a.size[0], b.size[0]), min(a.size[1], b.size[1]))
+        a, b = a.crop(box), b.crop(box)
     d = ImageChops.difference(a, b)
     mask = d.convert("L").point(lambda v: 255 if v > 24 else 0)
     changed = mask.histogram()[255]
@@ -538,8 +567,12 @@ def diff(base, new, out_png, threshold, min_px):
     if changed >= min_px or pct > threshold:
         hi = Image.composite(Image.new("RGB", b.size, (255, 0, 80)), b.point(lambda v: int(v * 0.35 + 165)), mask)
         hi.save(out_png)
-        return {"status": "changed", "pct": round(pct, 2), "px": changed, "diff": out_png.name}
-    return {"status": "same", "pct": round(pct, 3), "px": changed}
+        res = {"status": "changed", "pct": round(pct, 2), "px": changed, "diff": out_png.name}
+    else:
+        res = {"status": "same", "pct": round(pct, 3), "px": changed}
+    if overlap:
+        res["sizes"] = sizes
+    return res
 
 
 # ---------- waivers + compare ----------
@@ -1153,8 +1186,78 @@ def change_dirs(cfg, a, name):
     return md_dir, (art / a.app / "changes" / name if art else md_dir)
 
 
+IMAGE_ARG = re.compile(r"^([A-Za-z0-9._-]+)=(.+)$")   # --image <screen id>=<path>
+
+
+def png_width(path):
+    """Pixel width of a PNG file, read with Pillow. ValueError (with a reason) when the file is missing, is not a PNG or is
+    damaged; ImportError when Pillow is not installed."""
+    from PIL import Image
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError("no such file")
+    try:
+        with Image.open(p) as im:
+            if im.format != "PNG":
+                raise ValueError("not a PNG file")
+            width = im.width
+        with Image.open(p) as im:
+            im.verify()
+    except ValueError:
+        raise
+    except Exception as e:   # Pillow raises several types for a file it cannot read
+        raise ValueError("Pillow cannot read it as a PNG (%s)" % ((str(e).splitlines() or [type(e).__name__])[0]))
+    return width
+
+
+def snap_figma(cfg, a):
+    """snap --tag figma: import frame PNGs under the name of a build shot (no browser; only the width is read from a frame;
+    the screen id is lowercased and slugged the way validate.js does it, so the names pair).
+    Everything is checked first: when one --image fails, nothing is written."""
+    if not a.image:
+        die("--tag figma needs --image S01=<frame.png> (repeatable): the frames exported from Figma at 1:1")
+    md_dir, img_dir = change_dirs(cfg, a, a.name)
+    mode = mode_setup(cfg)[1][0]   # the first DS mode, as for the after shots
+    todo = {}   # target file name -> source path
+    for arg in a.image:
+        m = IMAGE_ARG.match(arg or "")
+        if not m:
+            die("--image %s: use <screen id>=<png path>, the id with letters, digits, '.', '_' and '-'" % arg)
+        sid, src = m.groups()
+        try:
+            width = png_width(src)
+        except ImportError:
+            die("Pillow is not installed, so the frame widths cannot be read (pip install pillow)")
+        except ValueError as e:
+            die("--image %s: %s" % (arg, e))
+        name = "%s__default__%d__%s.png" % (re.sub(r"[^a-z0-9]+", "-", sid.lower()).strip("-") or "x", width, mode)   # as validate.js slugs the id
+        if name in todo:
+            die("--image: %s is given twice for the same screen at width %d" % (sid, width))
+        todo[name] = src
+    out = img_dir / "figma"
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        for name, src in todo.items():
+            target = out / name
+            if target.exists() and os.path.samefile(src, target):   # the frame is already there (--image pointed into figma/)
+                continue
+            shutil.copyfile(src, target)
+    except OSError as e:
+        die("cannot import the frames into %s: %s" % (shown(cfg, out), e.strerror or e))
+    widths = sorted({int(SHOT_FILE.match(n).group(3)) for n in todo})
+    print("%d frame(s) → %s" % (len(todo), shown(cfg, out)))
+    print("Next: validation.py snap --tag after --viewports %s, then changes --left figma --right after" % ",".join(map(str, widths)))
+
+
 def cmd_snap(cfg, a):
-    """Screenshots of the screens a change touches, with validate.js --shots-only: no checks, no flows, first DS mode only."""
+    """Screenshots of the screens a change touches, with validate.js --shots-only: no checks, no flows, first DS mode only.
+    --tag figma imports frame PNGs instead (snap_figma)."""
+    if getattr(a, "image", None) and a.tag != "figma":
+        die("--image goes with --tag figma only")
+    if a.tag == "figma":
+        if getattr(a, "screens", None) or getattr(a, "url", None) or getattr(a, "force", False):
+            die("--screens, --url and --force do not go with --tag figma")
+        return snap_figma(cfg, a)
     app = app_cfg(cfg, a.app)
     md_dir, img_dir = change_dirs(cfg, a, a.name)
     out = img_dir / a.tag
@@ -1207,6 +1310,7 @@ def cmd_snap(cfg, a):
 SHOT_FILE = re.compile(r"^(.+)__(.+)__(\d+)__(.+)\.png$")   # <screen>__<state>__<width>__<mode>.png, as validate.js names them
 PLACEHOLDER = re.compile(r"\{\{\s*(t\.)?([A-Za-z0-9_.]+)\s*\}\}")
 TEMPLATE = KIT / "skills" / "prototype" / "assets" / "before-after.md"
+FIGMA_TEMPLATE = KIT / "skills" / "prototype" / "assets" / "figma-vs-build.md"
 
 
 def pair_shots(before, after):
@@ -1239,17 +1343,20 @@ def _cell(text):
     return str(text).replace("|", "\\|").replace("\n", " ").strip()
 
 
-def cmd_changes(cfg, a):
-    """before/after Markdown of one change: pair the shots, compare them with diff(), fill the template."""
-    md_dir, img_dir = change_dirs(cfg, a, a.name)
-    bdir, adir, ddir = img_dir / "before", img_dir / "after", img_dir / "diff"
-    for side, folder in (("before", bdir), ("after", adir)):
-        if not (folder.is_dir() and any(folder.glob("*.png"))):
-            die("no %s shots at %s (run snap --tag %s first)" % (side, shown(cfg, folder), side))
-    pairs = pair_shots(bdir, adir)
-    screens = sorted({p["screen"] for p in pairs})
+def rel_link(md_dir, folder, name):
+    """Link target of an image, relative to the Markdown. A space or bracket needs <...> in Markdown; another drive on Windows
+    has no relative path, so a file:// link."""
+    try:
+        r = os.path.relpath(folder / name, md_dir).replace(os.sep, "/")
+    except ValueError:
+        return (folder / name).resolve().as_uri()
+    return "<%s>" % r if re.search(r"[\s()]", r) else r
+
+
+def parse_notes(raw, screens):
+    """--note S01="text" (repeatable) -> {slugged screen id: text}; a malformed note or an id that is not a screen stops."""
     notes = {}
-    for n in a.note or []:
+    for n in raw or []:
         sid, sep, text = n.partition("=")
         key = re.sub(r"[^a-z0-9]+", "-", sid.lower()).strip("-")
         if not sep or not text.strip():
@@ -1257,20 +1364,105 @@ def cmd_changes(cfg, a):
         if key not in screens:
             die("--note %s: no such screen in the shots (screens: %s)" % (sid, ", ".join(screens)))
         notes[key] = text
+    return notes
+
+
+def changes_figma(cfg, a):
+    """figma-vs-build.md: the frames of <figma>/ next to the after shots of one change, paired by name. It only reports (the share
+    of differing pixels, the heights, what exists on one side only); PNG differences go to diff-figma/, never to diff/."""
+    md_dir, img_dir = change_dirs(cfg, a, a.name)
+    fdir, adir, ddir = img_dir / "figma", img_dir / "after", img_dir / "diff-figma"
+    for side, tag, folder in (("figma", "figma", fdir), ("after", "after", adir)):
+        if not (folder.is_dir() and any(folder.glob("*.png"))):
+            die("no %s shots at %s (run snap --tag %s first)" % (side, shown(cfg, folder), tag))
+    pairs = pair_shots(fdir, adir)   # side "before" = only the frame, "after" = only the build
+    notes = parse_notes(a.note, sorted({p["screen"] for p in pairs}))
+    tr = lambda key, **kw: t(cfg, "prototype." + key, **kw)
+    plan_file = vdir(cfg, a.app) / "plan.json"
+    th, min_px = pixel_limits(cfg, a, json.loads(plan_file.read_text(encoding="utf-8")) if plan_file.is_file() else None)
+    ddir.mkdir(parents=True, exist_ok=True)
+    for old in ddir.glob("*.png"):
+        old.unlink()
+    rel = lambda folder, name: rel_link(md_dir, folder, name)
+
+    def other_widths(p):   # the same screen, state and mode exists on the other side, at another width
+        want = "after" if p["side"] == "before" else "before"
+        return sorted({q["vp"] for q in pairs if q["side"] in (want, "both") and (q["screen"], q["state"], q["mode"]) ==
+                       (p["screen"], p["state"], p["mode"]) and q["vp"] != p["vp"]})
+
+    rows, matching, one_side = [], [], 0
+    for p in pairs:
+        where = "%s · %s · %s" % (p["screen"], p["state"], p["vp"])
+        note = _cell(notes.pop(p["screen"], ""))
+        if p["side"] != "both":
+            one_side += 1
+            frame_only = p["side"] == "before"
+            amount = tr("onlyFrame" if frame_only else "onlyBuild")
+            ow = other_widths(p)
+            if ow:   # a frame at another width is another file name: say so instead of leaving two unrelated rows
+                amount += " · " + tr("otherWidthBuild" if frame_only else "otherWidthFrame", widths=", ".join(map(str, ow)))
+            rows.append("| %s | %s | %s | %s | — | %s | |" % (
+                _cell(where), "![](%s)" % rel(fdir, p["file"]) if frame_only else "—", "—" if frame_only else "![](%s)" % rel(adir, p["file"]),
+                _cell(amount), note))
+            continue
+        try:
+            res = diff(fdir / p["file"], adir / p["file"], ddir / p["file"], th, min_px, overlap=True)
+        except Exception as e:   # Pillow raises several types for a file it cannot read (a junk or cut PNG)
+            die("cannot compare %s: %s" % (p["file"], (str(e).splitlines() or [type(e).__name__])[0]))
+        if res["status"] == "skipped":
+            amount, height = tr("noPillow"), tr("noPillow")
+        else:
+            (fw, fh), (bw, bh) = res["sizes"]
+            height = tr("height", a=fh, b=bh, d="%+d px" % (bh - fh) if bh != fh else tr("sameHeight"))
+            amount = "%s %% (%d px)" % (res["pct"], res["px"])
+            if res.get("diff"):
+                amount += " · [diff](%s)" % rel(ddir, p["file"])
+            if res["status"] == "same" and bh == fh:
+                matching.append(where)
+                continue
+        rows.append("| %s | %s | %s | %s | %s | %s | |" % (_cell(where), "![](%s)" % rel(fdir, p["file"]), "![](%s)" % rel(adir, p["file"]),
+                                                          _cell(amount), _cell(height), note))
+    head = ["| %s | %s | %s | %s | %s | %s | %s |" % (tr("screen"), tr("frame"), tr("build"), tr("differing"), tr("heightHead"),
+                                                     tr("what"), tr("intended")),
+            "|---|---|---|---|---|---|---|"]
+    try:
+        ds = kitconf.version_label(cfg)
+    except (KeyError, TypeError):
+        ds = ""
+    widths = ", ".join(str(v) for v in sorted({p["vp"] for p in pairs}, reverse=True))
+    values = {"title": tr("figmaTitle", name=a.name), "meta": tr("figmaMeta", date=dt.date.today().isoformat(), ds=ds, widths=widths),
+              "compared_table": "\n".join(head + rows) if rows else tr("noDifference"),
+              "match_list": ", ".join(matching) if matching else tr("none")}
+    md_dir.mkdir(parents=True, exist_ok=True)
+    out = md_dir / "figma-vs-build.md"
+    out.write_text(render_template(FIGMA_TEMPLATE.read_text(encoding="utf-8"), values, tr).rstrip() + "\n", encoding="utf-8")
+    print("%d differing · %d matching · %d only on one side" % (len(rows) - one_side, len(matching), one_side))
+    print("Report: %s" % shown(cfg, out))
+
+
+def cmd_changes(cfg, a):
+    """before/after Markdown of one change: pair the shots, compare them with diff(), fill the template.
+    --left figma --right after is the figma-vs-build.md of changes_figma."""
+    pair = (getattr(a, "left", None) or "before", getattr(a, "right", None) or "after")
+    if pair == ("figma", "after"):
+        return changes_figma(cfg, a)
+    if pair != ("before", "after"):
+        die("--left %s --right %s: the pairs are before/after (before-after.md) and figma/after (figma-vs-build.md)" % pair)
+    md_dir, img_dir = change_dirs(cfg, a, a.name)
+    bdir, adir, ddir = img_dir / "before", img_dir / "after", img_dir / "diff"
+    for side, folder in (("before", bdir), ("after", adir)):
+        if not (folder.is_dir() and any(folder.glob("*.png"))):
+            die("no %s shots at %s (run snap --tag %s first)" % (side, shown(cfg, folder), side))
+    pairs = pair_shots(bdir, adir)
+    screens = sorted({p["screen"] for p in pairs})
+    notes = parse_notes(a.note, screens)
     tr = lambda key, **kw: t(cfg, "prototype." + key, **kw)
     plan_file = vdir(cfg, a.app) / "plan.json"   # plan.threshold / plan.minPixels count here as in run
     th, min_px = pixel_limits(cfg, a, json.loads(plan_file.read_text(encoding="utf-8")) if plan_file.is_file() else None)
     ddir.mkdir(parents=True, exist_ok=True)
     for old in ddir.glob("*.png"):
         old.unlink()
-    def rel(folder, name):
-        """Link target of an image, relative to the Markdown. A space or bracket needs <...> in Markdown; another drive on Windows
-        has no relative path, so a file:// link."""
-        try:
-            r = os.path.relpath(folder / name, md_dir).replace(os.sep, "/")
-        except ValueError:
-            return (folder / name).resolve().as_uri()
-        return "<%s>" % r if re.search(r"[\s()]", r) else r
+    rel = lambda folder, name: rel_link(md_dir, folder, name)
     rows, unchanged, new = [], [], 0
     for p in pairs:
         where = "%s · %s · %s" % (p["screen"], p["state"], p["vp"])
@@ -1621,6 +1813,249 @@ def cmd_parity(cfg, a):
     sys.exit(1 if n or e else 0)
 
 
+# ---------- craft: judge the facts of validate.js --craft against the limits of the DS ----------
+# Pure functions: no browser, no I/O. validate.js collects raw facts per view (sizes, weights, edges, gaps); the limits
+# come from kitconf.craft_limits (ds.json > craft over the kit defaults), so no threshold is written in JS.
+
+CRAFT_CODES = ("CR-01", "CR-02", "CR-03", "CR-04", "CR-05", "CR-06", "CR-07")
+CRAFT_SCALE_TOLERANCE = 0.5          # px: a rendered value this close to a DS scale value is on the scale
+CRAFT_PLACES = 3                     # places listed per row; the counts always cover every check
+CRAFT_ROLES = {"fontSize": "fontSize", "space": "spacing", "radius": "radius"}   # fact kind -> tokens.roles name
+
+
+def craft_role_prefixes(ds):
+    """Custom property prefix per fact kind for the DS scale of CR-07: tokens.roles.<role>; spacing reads tokens.scale.spacing
+    first (the shared scale, what adopt writes), then tokens.roles.spacing. A kind with no string prefix is None."""
+    tokens = (ds or {}).get("tokens") or {}
+    roles, scale = tokens.get("roles") or {}, tokens.get("scale") or {}
+    out = {}
+    for kind, role in CRAFT_ROLES.items():
+        names = [scale.get(role)] if role == "spacing" else []
+        names.append(roles.get(role))
+        out[kind] = next((n for n in names if isinstance(n, str) and n), None)
+    return out
+
+
+def _num(v):
+    """12 -> '12', 12.25 -> '12.2' (short, for a place or a limit)."""
+    v = round(float(v), 1)
+    return str(int(v)) if v == int(v) else str(v)
+
+
+def _craft_where(view, sel):
+    return "%s · %s · %s · %s" % (view.get("screen", ""), view.get("state", ""), view.get("vp", ""), sel)
+
+
+def _craft_row(code, limit, source, checks):
+    """checks: [(failed: bool, place: str)] in the order found. N/A when nothing was checked; Pass when nothing failed;
+    Missing when every check failed; else Partly."""
+    failed = [pl for bad, pl in checks if bad]
+    n, f = len(checks), len(failed)
+    status = "N/A" if n == 0 else "Pass" if f == 0 else "Missing" if f == n else "Partly"
+    return {"code": code, "status": status, "checked": n, "failed": f, "places": failed[:CRAFT_PLACES], "limit": limit,
+            "source": source}
+
+
+def _craft_source(source, *keys):
+    return "ds.json" if all((source or {}).get(k) == "ds.json" for k in keys) else "default"
+
+
+def _craft_scale_row(views, source):
+    """CR-07: every rendered font size, spacing and radius against the DS scale (tokens.roles of the profile). A kind
+    whose role is missing in the profile is Can't tell, with the role named, never Pass. Always source "default": the
+    scale comes from the page, not from ds.json > craft."""
+    off, compared, blind, seen = [], 0, [], set()
+    for v in views:
+        scale = v.get("scale") or {}
+        rendered = v.get("rendered") or {}
+        for kind, role in CRAFT_ROLES.items():
+            items = rendered.get(kind) or []
+            if not items:
+                continue
+            values = scale.get(kind)
+            if not values:
+                if role not in seen:
+                    seen.add(role)
+                    blind.append("%s: no %s role in tokens.roles%s" % (role, role, " or tokens.scale.spacing" if role == "spacing" else ""))
+                continue
+            for it in items:
+                compared += 1
+                if all(abs(float(it["px"]) - float(x)) > CRAFT_SCALE_TOLERANCE for x in values):
+                    off.append("%s: %s px" % (_craft_where(v, "%s %s" % (role, it.get("sel", ""))), _num(it["px"])))
+    status = "Deviates from the DS" if off else "Can't tell" if blind or compared == 0 else "Pass"
+    return {"code": "CR-07", "status": status, "checked": compared, "failed": len(off),
+            "places": (off or blind)[:CRAFT_PLACES], "limit": "on the DS scale (%s px)" % _num(CRAFT_SCALE_TOLERANCE),
+            "source": "default"}
+
+
+def craft_judge(views, limits, source):
+    """One row per code of CRAFT_CODES, in that order, always. views = the facts of validate.js --craft (one dict per
+    screen, state, width and mode); limits = kitconf.craft_limits(cfg)[0]; source = its [1] (key -> "default"|"ds.json").
+    Row = {code, status, checked, failed, places (<= 3), limit, source}. A row is "ds.json" only when every limit key its
+    rule reads came from ds.json."""
+    c1, c2, c3, c4, c5, c6 = [], [], [], [], [], []
+    m = limits["measure"]
+    for v in views or []:
+        for r in v.get("regions") or []:
+            sel = r.get("sel", "")
+            where = _craft_where(v, sel)
+            if r.get("sizes"):
+                c1.append((len(r["sizes"]) > limits["maxTypeSteps"], "%s: %d sizes" % (where, len(r["sizes"]))))
+            if r.get("weights"):
+                c2.append((len(r["weights"]) > limits["maxWeightSteps"], "%s: %d weights" % (where, len(r["weights"]))))
+            for col in r.get("columns") or []:
+                lefts = col.get("lefts") or []
+                if len(lefts) >= 2:
+                    drift = max(lefts) - min(lefts)
+                    c3.append((drift > limits["alignTolerancePx"],
+                               "%s: %s px drift" % (_craft_where(v, col.get("sel", sel)), _num(drift))))
+            for me in r.get("measures") or []:
+                cpl = me["charsPerLine"]
+                c4.append((not m["min"] <= cpl <= m["max"],
+                           "%s: %s characters" % (_craft_where(v, me.get("sel", sel)), _num(cpl))))
+            g = r.get("groups")
+            if g and g.get("inside") and g.get("between"):
+                inside, between = statistics.median(g["inside"]), statistics.median(g["between"])
+                # between / inside < ratio, written without a division so an inside gap of 0 cannot fail
+                c5.append((between < limits["groupGapRatio"] * inside,
+                           "%s: %s px between, %s px inside" % (where, _num(between), _num(inside))))
+            for h in r.get("headings") or []:
+                c6.append((h["above"] < limits["headingGapRatio"] * h["below"],
+                           "%s: %s px above, %s px below" % (_craft_where(v, h.get("sel", sel)), _num(h["above"]), _num(h["below"]))))
+    s = source or {}
+    return [
+        _craft_row("CR-01", "<= %d sizes" % limits["maxTypeSteps"], _craft_source(s, "maxTypeSteps"), c1),
+        _craft_row("CR-02", "<= %d weights" % limits["maxWeightSteps"], _craft_source(s, "maxWeightSteps"), c2),
+        _craft_row("CR-03", "<= %s px drift" % _num(limits["alignTolerancePx"]), _craft_source(s, "alignTolerancePx"), c3),
+        _craft_row("CR-04", "%s-%s characters" % (_num(m["min"]), _num(m["max"])), _craft_source(s, "measure"), c4),
+        _craft_row("CR-05", ">= %sx" % _num(limits["groupGapRatio"]), _craft_source(s, "groupGapRatio"), c5),
+        _craft_row("CR-06", "above >= %.1fx below" % limits["headingGapRatio"], _craft_source(s, "headingGapRatio"), c6),
+        _craft_scale_row(views or [], s),
+    ]
+
+
+CRAFT_STATUS_KEYS = {"Pass": "pass", "Partly": "partly", "Missing": "missing", "N/A": "na", "Can't tell": "cantTell",
+                     "Deviates from the DS": "deviates"}
+CRAFT_STATUS_ORDER = ("Missing", "Partly", "Deviates from the DS", "Can't tell", "N/A", "Pass")
+
+
+def craft_limit_text(cfg, code, limits):
+    """The Limit cell of one row, in the project language (CR-07: the DS scale, no ds.json > craft key)."""
+    m = limits["measure"]
+    kw = {"CR-01": {"n": limits["maxTypeSteps"]}, "CR-02": {"n": limits["maxWeightSteps"]}, "CR-03": {"n": _num(limits["alignTolerancePx"])},
+          "CR-04": {"min": _num(m["min"]), "max": _num(m["max"])}, "CR-05": {"n": _num(limits["groupGapRatio"])},
+          "CR-06": {"n": _num(limits["headingGapRatio"])}, "CR-07": {"n": _num(CRAFT_SCALE_TOLERANCE)}}[code]
+    return t(cfg, "validate.craft.limit." + code, **kw)
+
+
+def craft_report(cfg, rows, meta):
+    """craft.md: one table row per CRAFT_CODES row (Code | Item | Status | Checked | Failed | Limit | Where), "default" beside
+    a limit that came from the kit, and the line that sends CR-08 and CR-09 to the validate report. meta: app, url, viewports,
+    mode, views (count), limits."""
+    T = lambda k, **kw: t(cfg, "validate.craft." + k, **kw)
+    lines = ["# " + T("title", app=meta["app"]), "",
+             T("meta", url=meta["url"], viewports=meta["viewports"], mode=meta["mode"], views=meta["views"]), "", T("note"), "",
+             "| %s | %s | %s | %s | %s | %s | %s |" % (T("code"), T("item"), T("status"), T("checked"), T("failed"), T("limit"), T("where")),
+             "|---|---|---|---|---|---|---|"]
+    for r in rows:
+        limit = craft_limit_text(cfg, r["code"], meta["limits"]) + (" (%s)" % T("default") if r["source"] == "default" and r["code"] != "CR-07" else "")
+        lines.append("| %s | %s | %s | %d | %d | %s | %s |" % (
+            r["code"], T("item." + r["code"]), T("status." + CRAFT_STATUS_KEYS.get(r["status"], "na")), r["checked"], r["failed"],
+            _cell(limit), _cell("; ".join(r["places"])) or "—"))
+    lines += ["", T("readValidate"), ""]
+    return "\n".join(lines)
+
+
+def craft_views(res):
+    """(views, fatal) from a results.json of validate.js --craft: one Task 2 view dict per item with facts; fatal = items without."""
+    views, fatal = [], []
+    for it in res.get("items") or []:
+        if it.get("fatal") or not isinstance(it.get("craft"), dict):
+            fatal.append(it)
+            continue
+        views.append(dict(it["craft"], screen=it.get("screen", ""), state=it.get("state", ""), vp=it.get("vp", 0), mode=it.get("mode", "")))
+    return views, fatal
+
+
+def cmd_craft(cfg, a):
+    """Measure CR-01..CR-07 on the rendered screens (validate.js --craft) and judge the facts against ds.json > craft (kit defaults
+    for the keys it does not declare). Read-only: no baseline, no screenshot. Writes craft.json and craft.md under
+    <validation>/<app>/craft/<date>/; prints three lines at most."""
+    probs = kitconf.craft_problems(cfg.get("_ds") or {})
+    if probs:
+        die("ds.json > craft is not valid: " + "; ".join(probs))
+    limits, source = kitconf.craft_limits(cfg)
+    app = app_cfg(cfg, a.app)
+    out = vdir(cfg, a.app) / "craft" / dt.date.today().isoformat()
+    attr, modes, theming = mode_setup(cfg)
+    if a.json:   # judge facts already collected (a results.json of validate.js --craft): no browser
+        try:
+            res = json.loads(Path(a.json).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            die("--json %s: %s" % (a.json, e))
+        url = res.get("url") or a.json
+    else:
+        plan = vdir(cfg, a.app) / "plan.json"
+        pl = json.loads(plan.read_text(encoding="utf-8")) if plan.is_file() else None
+        url = entry_url(cfg, a, app, pl)
+        art = artifacts_root(cfg, a)
+        tmp = (art / a.app / "craft" if art else out.parent) / ".craft-tmp"   # the raw browser output: removed after the run
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        if pl is None:   # no plan yet: the entry page only (craft never writes a plan)
+            plan = tmp / "plan.json"
+            plan.write_text(json.dumps({"screens": [{"id": "S01", "name": "Entry", "route": ""}], "flows": []}), encoding="utf-8")
+        cmd = ["node", str(HERE / "validate.js"), "--url", url, "--plan", str(plan), "--out", str(tmp), "--shots", str(tmp / "shots"),
+               "--viewports", a.viewports, "--modes", modes[0], "--mode-attr", attr, "--project", cfg["_root"],
+               "--theming", json.dumps(theming), "--craft",
+               "--craft-roles", json.dumps(craft_role_prefixes(cfg.get("_ds")))]
+        if limits.get("regions"):
+            cmd += ["--craft-regions", json.dumps(limits["regions"])]
+        if a.screens:
+            cmd += ["--only", a.screens]
+        st = (cfg.get("validate") or {}).get("setTheme")
+        if st:
+            cmd += ["--set-theme", st]
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        try:
+            res = json.loads((tmp / "results.json").read_text(encoding="utf-8")) if p.returncode == 0 else None
+        except (OSError, ValueError):
+            res = None
+        shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            tmp.parent.rmdir()   # a craft/ folder this run made and left empty (rmdir refuses one that holds reports)
+        except OSError:
+            pass
+        if res is None:
+            errs = [x for x in p.stdout.splitlines() if x.startswith("ERROR:")]
+            if errs:   # validate.js said why (an id not in the plan, a server that does not answer): its ERROR line is enough
+                print("\n".join(errs))
+                sys.exit(1)
+            sys.stdout.write(p.stdout + p.stderr[-2000:])
+            die("browser run failed")
+    views, fatal = craft_views(res)
+    if fatal:
+        die("%d view(s) have no craft facts: %s" % (len(fatal), "; ".join(
+            "%s %s %s: %s" % (it.get("screen"), it.get("state"), it.get("vp"), it.get("fatal") or "no facts") for it in fatal[:3])))
+    rows = craft_judge(views, limits, source)
+    out.mkdir(parents=True, exist_ok=True)
+    meta = {"app": a.app, "url": url, "viewports": a.viewports, "mode": modes[0], "views": len(views), "limits": limits}
+    (out / "craft.json").write_text(json.dumps({"app": a.app, "url": url, "date": out.name, "viewports": a.viewports, "mode": modes[0],
+                                                "limits": limits, "source": source, "rows": rows, "views": views},
+                                               ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (out / "craft.md").write_text(craft_report(cfg, rows, meta), encoding="utf-8")
+    counts = {}
+    for r in rows:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    print("Craft: %d view(s)%s · %s" % (len(views), " of the entry page (no plan.json: run init and keep the screens to measure)"
+                                         if not a.json and pl is None else "",
+                                         " · ".join("%d %s" % (counts[s], s) for s in CRAFT_STATUS_ORDER if s in counts)))
+    worst = sorted((r for r in rows if r["places"] and r["failed"]), key=lambda r: (-r["failed"], r["code"]))[:3]
+    if worst:
+        print("Worst: " + "; ".join("%s %s" % (r["code"], r["places"][0]) for r in worst))
+    print("Report: %s (CR-08 and CR-09: read the validate report)" % shown(cfg, out / "craft.md"))
+
+
 def selftest():
     m = {"frames": {"F": "#d iframe"}, "screens": [
         {"id": "S01", "flow": "f1", "steps": [{"goto": "apps/a/index.html#/"}, {"wait": 300}]},
@@ -1920,6 +2355,87 @@ def selftest():
         except SystemExit:
             continue
         raise AssertionError("change_dirs accepted %r" % bad)
+    # snap --tag figma: frame PNGs imported under the name of a build shot (no browser)
+    def snap_fig(images, tag="figma", cfg_=None, name="n9", **extra):
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                cmd_snap(cfg_ or ccfg, argparse.Namespace(**dict(
+                    dict(app="a", name=name, tag=tag, image=images, artifacts=None, force=False, screens=None, viewports="1280,390", url=None),
+                    **extra)))
+            return 0, buf.getvalue()
+        except SystemExit as e:
+            return e.code, buf.getvalue()
+
+    fig = d / "docs/validation/a/changes/n9/figma"
+    code, out = snap_fig(None)
+    assert code == 1 and out.startswith("ERROR:") and "--image" in out and not fig.exists(), out
+    code, out = snap_fig(["S01=%s" % (d / "x.png")], tag="after")
+    assert code == 1 and out.startswith("ERROR:") and "--tag figma" in out and not fig.exists(), out
+    try:
+        from PIL import Image as FigImage
+    except ImportError:
+        FigImage = None
+        print("NOTE: Pillow is not installed: the figma snap cases that read images were skipped")
+    if FigImage:
+        fa, fb, fc = d / "f390.png", d / "f1280.png", d / "f390b.png"
+        FigImage.new("RGB", (390, 800), (10, 20, 30)).save(fa)
+        FigImage.new("RGB", (1280, 600), (10, 20, 30)).save(fb)
+        FigImage.new("RGB", (390, 900), (200, 20, 30)).save(fc)
+        dark = dict(ccfg, _ds={"theming": {"mode": {"attr": "data-mode", "values": ["dark", "light"]}}})
+        code, out = snap_fig(["S01=%s" % fa, "Home.2=%s" % fb])
+        assert code == 0 and len(out.strip().splitlines()) == 2, out
+        assert out.splitlines()[0] == "2 frame(s) → docs/validation/a/changes/n9/figma", out
+        assert out.splitlines()[1] == "Next: validation.py snap --tag after --viewports 390,1280, then changes --left figma --right after", out
+        assert sorted(f.name for f in fig.glob("*")) == ["home-2__default__1280__light.png", "s01__default__390__light.png"], list(fig.glob("*"))
+        # importing the same screen again replaces its file, nothing else changes
+        code, out = snap_fig(["S01=%s" % fc])
+        assert code == 0 and out.startswith("1 frame(s)"), out
+        assert FigImage.open(fig / "s01__default__390__light.png").size == (390, 900) and len(list(fig.glob("*"))) == 2
+        # the mode is the first DS mode of the config
+        code, out = snap_fig(["S01=%s" % fa], cfg_=dark, name="n8")
+        assert code == 0 and (d / "docs/validation/a/changes/n8/figma/s01__default__390__dark.png").is_file(), out
+        # --image pointing at the file already in figma/: nothing is copied, nothing fails
+        same = fig / "s01__default__390__light.png"
+        keep = same.read_bytes()
+        code, out = snap_fig(["S01=%s" % same])
+        assert code == 0 and out.startswith("1 frame(s)") and same.read_bytes() == keep and len(list(fig.glob("*"))) == 2, out
+        # a copy that fails is one ERROR line, not a traceback (here the target name is a folder)
+        (d / "docs/validation/a/changes/n12/figma/s01__default__390__light.png").mkdir(parents=True)
+        code, out = snap_fig(["S01=%s" % fa], name="n12")
+        assert code == 1 and out.startswith("ERROR:") and len(out.strip().splitlines()) == 1, out
+        # --tag figma has no screens, url or force: say so instead of ignoring them
+        for extra in ({"screens": "S01"}, {"url": "http://localhost:1"}, {"force": True}):
+            code, out = snap_fig(["S01=%s" % fa], **extra)
+            assert code == 1 and out == "ERROR: --screens, --url and --force do not go with --tag figma\n", (extra, out)
+        # the name is a shot name: pair_shots reads it
+        assert SHOT_FILE.match("s01__default__390__light.png").groups() == ("s01", "default", "390", "light")
+        # a failure writes nothing, even when an earlier --image was fine
+        before = sorted((f.name, f.stat().st_size) for f in fig.glob("*"))
+        (d / "fake.png").write_text("not a png at all")
+        FigImage.new("RGB", (30, 30)).save(d / "pic.jpg")
+        (d / "cut.png").write_bytes(fa.read_bytes()[:60])
+        for bad, why in (("S02=%s" % (d / "fake.png"), "PNG"), ("S02=%s" % (d / "nope.png"), "no such file"),
+                         ("S02=%s" % (d / "pic.jpg"), "PNG"), ("S02=%s" % (d / "cut.png"), "PNG"), ("S02", "<screen id>"),
+                         ("S 02=%s" % fa, "<screen id>"), ("S 2=%s" % fa, "<screen id>"), ("=%s" % fa, "<screen id>"),
+                         ("S02=%s" % d, "no such file")):
+            code, out = snap_fig(["S03=%s" % fa, bad])
+            assert code == 1 and out.startswith("ERROR:") and why in out and len(out.strip().splitlines()) == 1, (bad, out)
+            assert sorted((f.name, f.stat().st_size) for f in fig.glob("*")) == before and not (fig / "s03__default__390__light.png").exists(), bad
+        code, out = snap_fig(["S05=%s" % fa, "s05=%s" % fc], name="n7")
+        assert code == 1 and "twice" in out and not (d / "docs/validation/a/changes/n7").exists(), out
+    # Pillow missing: ERROR, nothing written
+    real_pil = {k: sys.modules.get(k) for k in ("PIL", "PIL.Image")}
+    sys.modules["PIL"] = sys.modules["PIL.Image"] = None
+    try:
+        code, out = snap_fig(["S01=%s" % (d / "x.png")], name="n6")
+    finally:
+        for k, v in real_pil.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+    assert code == 1 and out.startswith("ERROR:") and "Pillow" in out and not (d / "docs/validation/a/changes/n6").exists(), out
     # pair_shots, render_template, cmd_changes (before/after Markdown)
     bd, ad = d / "pairs/before", d / "pairs/after"
     bd.mkdir(parents=True)
@@ -2026,6 +2542,241 @@ def selftest():
         assert "n/a" in (d / "docs/validation/a/changes/n3/before-after.md").read_text(encoding="utf-8")
     finally:
         globals()["diff"] = real_diff
+    # changes --left figma --right after: figma-vs-build.md, diff-figma/, never before-after.md or diff/
+    def changes_fig(name, left="figma", right="after", notes=(), cfg_=None):
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                cmd_changes(cfg_ or ccfg2, argparse.Namespace(app="a", name=name, note=list(notes), threshold=None, min_pixels=None,
+                                                              artifacts=None, left=left, right=right))
+            return 0, buf.getvalue()
+        except SystemExit as e:
+            return e.code, buf.getvalue()
+
+    for k in ("figmaTitle", "figmaMeta", "noiseNote", "comparedTitle", "matchTitle", "frame", "build", "differing", "height",
+              "onlyFrame", "onlyBuild"):
+        assert "prototype." + k in en and "prototype." + k in vi, k
+    code, out = changes_fig("n1", "before", "figma")   # a pair that is not supported
+    assert code == 1 and out.startswith("ERROR:") and "figma/after" in out, out
+    code, out = changes_fig("n1", "figma", "before")
+    assert code == 1 and out.startswith("ERROR:"), out
+    code, out = changes_fig("nofig")   # no figma folder, no after folder
+    assert code == 1 and out.startswith("ERROR:") and "snap --tag figma" in out and not (d / "docs/validation/a/changes/nofig/figma-vs-build.md").exists(), out
+    (d / "docs/validation/a/changes/nofig2/figma").mkdir(parents=True)
+    (d / "docs/validation/a/changes/nofig2/figma/s01__default__1280__light.png").write_bytes(b"x")
+    code, out = changes_fig("nofig2")   # frames but no after shots
+    assert code == 1 and "snap --tag after" in out, out
+    if Image:
+        # overlap: a 100x100 and a 100x140 image compare over 100x100; without overlap the old size result stays
+        i1, i2 = d / "ov1.png", d / "ov2.png"
+        Image.new("RGB", (100, 100), (255, 255, 255)).save(i1)
+        im2 = Image.new("RGB", (100, 140), (255, 255, 255))
+        im2.paste((255, 0, 80), (0, 0, 40, 40))
+        im2.paste((0, 0, 0), (0, 100, 100, 140))   # below the shared rectangle: not counted
+        im2.save(i2)
+        r = diff(i1, i2, d / "ov.png", 0.5, 100, overlap=True)
+        assert r["sizes"] == [[100, 100], [100, 140]] and r["status"] == "changed" and r["px"] == 1600 and r["pct"] == 16.0 and "why" not in r, r
+        assert (d / "ov.png").is_file()
+        r = diff(i1, i2, d / "ov0.png", 0.5, 100)
+        assert r == {"status": "changed", "why": "size 100x100 → 100x140", "pct": None}, r
+        assert diff(i1, i1, d / "ov0.png", 0.5, 100) == {"status": "same", "pct": 0.0, "px": 0}
+        assert diff(i1, i1, d / "ov0.png", 0.5, 100, overlap=True)["sizes"] == [[100, 100], [100, 100]]
+        # one change with frames and after shots; before-after.md of the same change must not change
+        fbase = d / "docs/validation/a/changes/n5"
+        for side in ("before", "after", "figma"):
+            (fbase / side).mkdir(parents=True)
+        png(fbase / "before/s01__default__1280__light.png")
+        png(fbase / "after/s01__default__1280__light.png", block=True)
+        changes("n5")
+        ba = (fbase / "before-after.md").read_text(encoding="utf-8")
+        dshots = sorted(f.name for f in (fbase / "diff").glob("*"))
+        png(fbase / "figma/s01__default__1280__light.png", size=(100, 100))          # same size, a corner differs
+        png(fbase / "after/s01__default__1280__light.png", size=(100, 140), block=True)
+        png(fbase / "figma/s02__default__1280__light.png")                           # only in the frame (and the build is 390 wide)
+        png(fbase / "after/s02__default__390__light.png")
+        png(fbase / "figma/s03__default__1280__light.png")                           # only in the frame
+        png(fbase / "after/s04__default__1280__light.png")                           # only in the build
+        png(fbase / "figma/s05__default__1280__light.png")                           # same pixels, taller page
+        png(fbase / "after/s05__default__1280__light.png", size=(100, 130))
+        png(fbase / "figma/s06__default__1280__light.png")                           # identical
+        png(fbase / "after/s06__default__1280__light.png")
+        code, out = changes_fig("n5", notes=["S01=Corner badge missing"])
+        assert code == 0 and len(out.strip().splitlines()) == 2 and out.startswith("2 differing · 1 matching · 4 only on one side"), out
+        assert out.splitlines()[1] == "Report: docs/validation/a/changes/n5/figma-vs-build.md", out
+        fm = (fbase / "figma-vs-build.md").read_text(encoding="utf-8")
+        assert (fbase / "before-after.md").read_text(encoding="utf-8") == ba and sorted(f.name for f in (fbase / "diff").glob("*")) == dshots
+        assert (fbase / "diff-figma/s01__default__1280__light.png").is_file(), list((fbase / "diff-figma").glob("*"))
+        assert not (fbase / "diff-figma/s06__default__1280__light.png").exists()
+        row = [l for l in fm.splitlines() if l.startswith("| s01 · default · 1280")][0]
+        assert "![](figma/s01__default__1280__light.png)" in row and "![](after/s01__default__1280__light.png)" in row, row
+        assert "[diff](diff-figma/s01__default__1280__light.png)" in row and "+40 px" in row and "Corner badge missing" in row, row
+        assert "Height: frame 100 px · build 140 px (+40 px)" in row and "16.0 % (1600 px)" in row, row
+        assert "Text rendering differs between Figma and Chromium" in fm and "Differing pixels" in fm and "Figma frame" in fm, fm
+        r05 = [l for l in fm.splitlines() if l.startswith("| s05 ")]
+        assert r05 and "+30 px" in r05[0], fm   # a different height is never a silent "same"
+        assert "Only in the frame" in fm and "Only in the build" in fm and "s04" in fm, fm
+        r02 = [l for l in fm.splitlines() if l.startswith("| s02 · default · 1280")][0]
+        assert "Only in the frame" in r02 and "build has this screen at 390 px" in r02, r02
+        assert fm.split("## ")[-1].strip().endswith("s06 · default · 1280") and "s06__default" not in fm, fm
+        assert all((fbase / m).is_file() for m in re.findall(r"\]\(<?([^)>\s]+)>?\)", fm)), re.findall(r"\]\(<?([^)>\s]+)>?\)", fm)
+        assert "pass" not in fm.lower().replace("does not pass or fail", "") and "score" not in fm.lower(), fm
+        # an unknown note id stops
+        code, out = changes_fig("n5", notes=["S77=x"])
+        assert code == 1 and out.startswith("ERROR:"), out
+        # again: diff-figma/ is rebuilt, before-after.md untouched
+        changes_fig("n5")
+        assert (fbase / "before-after.md").read_text(encoding="utf-8") == ba
+        # the Vietnamese report fills every placeholder
+        code, out = changes_fig("n5", cfg_=dict(ccfg2, language="vi"))
+        assert code == 0 and "Khung Figma" in (fbase / "figma-vs-build.md").read_text(encoding="utf-8"), out
+        # a junk PNG next to a real shot: one ERROR line naming the file, no traceback
+        for side in ("figma", "after"):
+            (d / "docs/validation/a/changes/n11" / side).mkdir(parents=True)
+        png(d / "docs/validation/a/changes/n11/figma/s01__default__1280__light.png")
+        (d / "docs/validation/a/changes/n11/after/s01__default__1280__light.png").write_bytes(b"not a png")
+        code, out = changes_fig("n11")
+        assert code == 1 and out.startswith("ERROR: cannot compare s01__default__1280__light.png") and len(out.strip().splitlines()) == 1, out
+        assert not (d / "docs/validation/a/changes/n11/figma-vs-build.md").exists()
+    # Pillow missing: the report is written with n/a, never a crash
+    globals()["diff"] = lambda *a_, **k: {"status": "skipped", "why": "Pillow not installed"}
+    try:
+        for side in ("figma", "after"):
+            (d / "docs/validation/a/changes/n10" / side).mkdir(parents=True)
+            (d / "docs/validation/a/changes/n10" / side / "s01__default__1280__light.png").write_bytes(b"x")
+        code, out = changes_fig("n10")
+        fm = (d / "docs/validation/a/changes/n10/figma-vs-build.md").read_text(encoding="utf-8")
+        assert code == 0 and fm.count("n/a") >= 2 and out.startswith("1 differing · 0 matching · 0 only on one side"), (out, fm)
+    finally:
+        globals()["diff"] = real_diff
+    # craft judging (pure functions on facts collected in the browser)
+    lim = json.loads(json.dumps(kitconf.CRAFT_DEFAULTS))
+    src_def = {k: "default" for k in lim}
+
+    def cview(regions, scale=None, rendered=None, screen="s01", state="default"):
+        return {"screen": screen, "state": state, "vp": 1280, "mode": "light", "regions": regions,
+                "rendered": rendered or {"fontSize": [], "space": [], "radius": []},
+                "scale": scale or {"fontSize": [12, 14, 16], "space": [4, 8], "radius": [4, 8]}}
+
+    def creg(sel="main", **kw):
+        r = {"sel": sel, "sizes": [], "weights": [], "columns": [], "measures": [], "groups": None, "headings": []}
+        r.update(kw)
+        return r
+
+    def crow(views, code, limits=lim, source=src_def):
+        rows = craft_judge(views, limits, source)
+        assert [x["code"] for x in rows] == list(CRAFT_CODES), rows
+        return next(x for x in rows if x["code"] == code)
+
+    r = crow([cview([creg(sizes=[12, 14, 16, 20, 24])])], "CR-01")
+    assert (r["status"], r["checked"], r["failed"], len(r["places"])) == ("Missing", 1, 1, 1), r
+    assert r["places"][0].startswith("s01 · default · 1280 · main: ") and r["limit"] == "<= 4 sizes" and r["source"] == "default", r
+    r = crow([cview([creg(sizes=[12, 14, 16, 20, 24]), creg("aside", sizes=[12, 14, 16])])], "CR-01")
+    assert (r["status"], r["checked"], r["failed"]) == ("Partly", 2, 1), r
+    assert crow([cview([creg(sizes=[12, 14, 16, 20])])], "CR-01")["status"] == "Pass", "4 sizes is within the limit"
+    r = crow([cview([creg(weights=[400, 500, 600, 700])])], "CR-02")
+    assert (r["status"], r["limit"]) == ("Missing", "<= 3 weights"), r
+    # a view with nothing visible: every row N/A, never Pass; exactly one row per code
+    rows = craft_judge([cview([])], lim, src_def)
+    assert [x["code"] for x in rows] == list(CRAFT_CODES), rows
+    assert all(x["status"] == "N/A" and x["checked"] == 0 and x["places"] == [] for x in rows if x["code"] != "CR-07"), rows
+    assert all(x["status"] == "N/A" for x in craft_judge([], lim, src_def) if x["code"] != "CR-07"), "no views"
+    # a region with no text: CR-01 and CR-02 have nothing to check
+    assert crow([cview([creg()])], "CR-01")["status"] == "N/A", "a region without sizes is not checked"
+    assert crow([cview([creg(columns=[{"sel": "a", "lefts": [0, 7, 0]}])])], "CR-03")["status"] == "Missing"
+    r = crow([cview([creg(columns=[{"sel": "a", "lefts": [0, 0.5]}])])], "CR-03")
+    assert (r["status"], r["limit"]) == ("Pass", "<= 1 px drift"), r
+    assert crow([cview([creg(columns=[{"sel": "a", "lefts": [3]}])])], "CR-03")["status"] == "N/A", "one block is not a column"
+    r = crow([cview([creg(measures=[{"sel": "p", "charsPerLine": 130}])])], "CR-04")
+    assert (r["status"], r["limit"]) == ("Missing", "45-90 characters"), r
+    assert crow([cview([creg(measures=[{"sel": "p", "charsPerLine": 70}])])], "CR-04")["status"] == "Pass"
+    assert crow([cview([creg(measures=[{"sel": "p", "charsPerLine": 30}])])], "CR-04")["status"] == "Missing", "too short"
+    r = crow([cview([creg(headings=[{"sel": "h2", "above": 4, "below": 24}])])], "CR-06")
+    assert (r["status"], r["limit"]) == ("Missing", "above >= 1.0x below"), r
+    assert crow([cview([creg(headings=[{"sel": "h2", "above": 24, "below": 8}])])], "CR-06")["status"] == "Pass"
+    assert crow([cview([creg(headings=[{"sel": "h2", "above": 0, "below": 0}])])], "CR-06")["status"] == "Pass", "below 0 passes"
+    r = crow([cview([creg(groups={"inside": [8, 8], "between": [10]})])], "CR-05")
+    assert (r["status"], r["limit"]) == ("Missing", ">= 1.5x"), r
+    assert crow([cview([creg(groups={"inside": [8, 8], "between": [24]})])], "CR-05")["status"] == "Pass"
+    assert crow([cview([creg(groups={"inside": [], "between": [24]}), creg("b", groups=None)])], "CR-05")["status"] == "N/A"
+    # places are capped at three, failures counted in full
+    r = crow([cview([creg("r%d" % i, sizes=[1, 2, 3, 4, 5]) for i in range(5)])], "CR-01")
+    assert (r["failed"], len(r["places"])) == (5, 3), r
+    # CR-07: rendered values against the DS scale, 0.5 px tolerance
+    r = crow([cview([creg()], rendered={"fontSize": [{"px": 13, "sel": "p"}], "space": [], "radius": []})], "CR-07")
+    assert r["status"] == "Deviates from the DS" and r["limit"] == "on the DS scale (0.5 px)" and r["source"] == "default", r
+    assert any("13" in x and "p" in x for x in r["places"]), r
+    r = crow([cview([creg()], rendered={"fontSize": [{"px": 14.3, "sel": "p"}], "space": [{"px": 8, "sel": "p"}], "radius": []})], "CR-07")
+    assert r["status"] == "Pass", r
+    r = crow([cview([creg()], scale={"fontSize": [12, 14], "space": [4], "radius": None},
+                    rendered={"fontSize": [{"px": 14, "sel": "p"}], "space": [], "radius": [{"px": 6, "sel": "b"}]})], "CR-07")
+    assert r["status"] == "Can't tell" and "radius" in " ".join(r["places"]), r
+    r = crow([cview([creg()], scale={"fontSize": [12], "space": [4], "radius": None},
+                    rendered={"fontSize": [{"px": 13, "sel": "p"}], "space": [], "radius": [{"px": 6, "sel": "b"}]})], "CR-07")
+    assert r["status"] == "Deviates from the DS", "a deviation outranks can't tell"
+    r = crow([cview([creg()])], "CR-07")
+    assert r["status"] == "Can't tell", "no rendered value to compare"
+    # source: ds.json only when every key the rule reads came from ds.json
+    src2 = dict(src_def, measure="ds.json", maxTypeSteps="ds.json")
+    assert crow([cview([creg()])], "CR-04", source=src2)["source"] == "ds.json"
+    assert crow([cview([creg()])], "CR-01", source=src2)["source"] == "ds.json"
+    assert crow([cview([creg()])], "CR-02", source=src2)["source"] == "default", "key absent from ds.json"
+    assert crow([cview([creg()])], "CR-03", source=src2)["source"] == "default"
+    assert crow([cview([creg()])], "CR-07", source=dict.fromkeys(src_def, "ds.json"))["source"] == "default", "CR-07 reads the page scale"
+    # limits are read from the argument, not hard-coded
+    lim2 = dict(lim, maxTypeSteps=2, measure={"min": 20, "max": 40}, alignTolerancePx=10)
+    assert crow([cview([creg(sizes=[1, 2, 3])])], "CR-01", limits=lim2)["limit"] == "<= 2 sizes"
+    assert crow([cview([creg(sizes=[1, 2, 3])])], "CR-01", limits=lim2)["status"] == "Missing"
+    assert crow([cview([creg(measures=[{"sel": "p", "charsPerLine": 30}])])], "CR-04", limits=lim2)["status"] == "Pass"
+    assert crow([cview([creg(columns=[{"sel": "a", "lefts": [0, 7]}])])], "CR-03", limits=lim2)["status"] == "Pass"
+    # the DS scale of CR-07: spacing reads tokens.scale.spacing first, then tokens.roles.spacing (adopt writes only the scale)
+    P = craft_role_prefixes
+    assert P({"tokens": {"scale": {"spacing": "--a-sp-"}}}) == {"fontSize": None, "space": "--a-sp-", "radius": None}, "scale.spacing only"
+    assert P({"tokens": {"roles": {"spacing": "--a-r-", "fontSize": "--a-fs-", "radius": "--a-rd-"}}}) == \
+        {"fontSize": "--a-fs-", "space": "--a-r-", "radius": "--a-rd-"}, "roles only"
+    assert P({"tokens": {"scale": {"spacing": "--a-sp-"}, "roles": {"spacing": "--a-r-"}}})["space"] == "--a-sp-", "scale wins"
+    assert P({"tokens": {"scale": {"spacing": 4}, "roles": {"spacing": "--a-r-"}}})["space"] == "--a-r-", "a non-string scale is ignored"
+    assert P({}) == P(None) == {"fontSize": None, "space": None, "radius": None}, "no tokens"
+    # craft report and command (facts from --json, no browser); locale keys of validate.json in both languages
+    en = json.loads((KIT / "locales/en/validate.json").read_text(encoding="utf-8"))
+    vi = json.loads((KIT / "locales/vi/validate.json").read_text(encoding="utf-8"))
+    assert en.keys() == vi.keys() and all(k.startswith("validate.") for k in en), sorted(set(en) ^ set(vi))
+    assert all("validate.craft.item." + c in en and "validate.craft.limit." + c in en for c in CRAFT_CODES), "a title per craft code"
+    assert all("validate.craft.status." + k in en for k in CRAFT_STATUS_KEYS.values()), "a word per craft status"
+    with tempfile.TemporaryDirectory() as tmp:
+        tp = Path(tmp)
+        kcfg = {"_root": tmp, "paths": {"validation": "docs/validation"}, "language": "en", "stack": "html",
+                "apps": [{"id": "a", "path": "apps/a"}], "_ds": {}, "_ds_dir": None}
+        bad_view = {"screen": "S01", "state": "default", "vp": 1280, "mode": "light", "errors": [],
+                    "craft": {"regions": [creg("section#x", sizes=[12, 14, 16, 20, 24], weights=[400])],
+                              "rendered": {"fontSize": [], "space": [], "radius": []}, "scale": {"fontSize": None, "space": None, "radius": None}}}
+        (tp / "res.json").write_text(json.dumps({"url": "http://x/", "items": [bad_view]}), encoding="utf-8")
+        ns = argparse.Namespace(app="a", json=str(tp / "res.json"), viewports="1280", screens=None, url=None, artifacts=None)
+
+        def craft_out(cfg_):
+            buf = io.StringIO()
+            code = 0
+            with contextlib.redirect_stdout(buf):
+                try:
+                    cmd_craft(cfg_, ns)
+                except SystemExit as e:
+                    code = e.code
+            return code, buf.getvalue()
+        code, out = craft_out(kcfg)
+        cd = tp / "docs/validation/a/craft" / dt.date.today().isoformat()
+        assert code in (0, None) and len(out.strip().splitlines()) <= 3 and "craft.md" in out, out
+        md, cj = (cd / "craft.md").read_text(encoding="utf-8"), json.loads((cd / "craft.json").read_text(encoding="utf-8"))
+        assert [r["code"] for r in cj["rows"]] == list(CRAFT_CODES) and cj["rows"][0]["status"] == "Missing", cj["rows"]
+        assert "| CR-01 | Font-size steps in one region | Missing | 1 | 1 | at most 4 sizes (default) | S01 · default · 1280 · section#x: 5 sizes |" in md, md
+        assert "CR-08 and CR-09: read the validate report" in md and "| CR-07 |" in md and "Worst: CR-01 S01" in out, md + out
+        md_vi = craft_report(dict(kcfg, language="vi"), cj["rows"], {"app": "a", "url": "u", "viewports": "1280", "mode": "light",
+                                                                      "views": 1, "limits": cj["limits"]})
+        assert "Số bậc cỡ chữ trong một vùng" in md_vi and "(mặc định)" in md_vi and "CR-08 và CR-09" in md_vi, md_vi
+        # a view without facts stops with one ERROR line naming it; a malformed ds.json > craft is an ERROR, never a traceback
+        (tp / "res.json").write_text(json.dumps({"items": [bad_view, {"screen": "S02", "state": "default", "vp": 390, "fatal": "step 1: boom"}]}))
+        code, out = craft_out(kcfg)
+        assert code == 1 and out.startswith("ERROR:") and "S02 default 390: step 1: boom" in out, out
+        code, out = craft_out(dict(kcfg, _ds={"craft": {"maxTypeSteps": "four"}}))
+        assert code == 1 and out.startswith("ERROR:") and "craft.maxTypeSteps" in out, out
     print("validation.py selftest OK")
 
 
@@ -2074,7 +2825,8 @@ def main():
     p = sub.add_parser("snap", help="shots of the screens a change touches, before or after it (prototype step 3b)")
     p.add_argument("--app", required=True)
     p.add_argument("--name", required=True, help="name of the change, e.g. 2026-12-11-header-search (the folder under changes/)")
-    p.add_argument("--tag", required=True, choices=("before", "after"))
+    p.add_argument("--tag", required=True, choices=("before", "after", "figma"))
+    p.add_argument("--image", action="append", help="with --tag figma: a frame exported from Figma, S01=<frame.png> (repeatable)")
     p.add_argument("--screens", help="comma list of plan screen ids (default: every screen of the plan)")
     p.add_argument("--viewports", default="1280,390")
     p.add_argument("--url", help="entry URL (default: plan url, else the app entry)")
@@ -2082,16 +2834,26 @@ def main():
     p = sub.add_parser("changes", help="before/after Markdown of a change, from its snap shots")
     p.add_argument("--app", required=True)
     p.add_argument("--name", required=True, help="the --name given to snap")
+    p.add_argument("--left", choices=("before", "after", "figma"), default="before",
+                   help="left side: before (default) or figma (the frames imported by snap --tag figma)")
+    p.add_argument("--right", choices=("before", "after", "figma"), default="after", help="right side (default after)")
     p.add_argument("--note", action="append", help='what changed on one screen: S01="Search moved to the header" (repeatable)')
     p.add_argument("--threshold", type=float, help="percent of pixels (default plan, validate.threshold, 0.5)")
     p.add_argument("--min-pixels", type=int, help="changed pixels that count as a change (default 100)")
+    p = sub.add_parser("craft", help="measure the craft items CR-01..CR-07 of the rendered screens (review critique, prototype step 6b)")
+    p.add_argument("--app", required=True)
+    p.add_argument("--screens", help="comma list of plan screen ids (default: every screen of the plan)")
+    p.add_argument("--viewports", default="1280,390")
+    p.add_argument("--url", help="entry URL (default: plan url, else the app entry)")
+    p.add_argument("--json", help="judge the facts in this results.json of validate.js --craft instead of opening the browser "
+                   "(the report meta shows the default viewports and mode labels, not those of the earlier run)")
     p = sub.add_parser("report", help="rebuild the report of a run")
     p.add_argument("--app", required=True); p.add_argument("--run"); p.add_argument("--threshold", type=float)
     p.add_argument("--min-pixels", type=int)
     for sp in sub.choices.values():
         sp.add_argument("--dir", help="folder for the plan, runs and baseline (default <paths.validation>/<app>; parity: the report "
                                       "folder, default <paths.validation>/<app>/parity)")
-    for k in ("run", "parity", "snap", "changes"):
+    for k in ("run", "parity", "snap", "changes", "craft"):
         sub.choices[k].add_argument("--artifacts", help="folder for screenshots and diffs outside the repository (default "
                                                         "kit.config.json > validate.artifactsDir, else inside the validation folder)")
     for k in ("run", "report"):
@@ -2111,7 +2873,7 @@ def main():
     else:
         cfg = load(app=a.app)  # the app's own DS profile (apps[].ds): theming attributes, touch targets
     {"init": cmd_init, "run": cmd_run, "baseline": cmd_baseline, "report": cmd_report, "parity": cmd_parity,
-     "status": cmd_status, "snap": cmd_snap, "changes": cmd_changes}[a.cmd](cfg, a)
+     "status": cmd_status, "snap": cmd_snap, "changes": cmd_changes, "craft": cmd_craft}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":

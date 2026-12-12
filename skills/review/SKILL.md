@@ -1,6 +1,6 @@
 ---
 name: review
-description: "Two read-only modes. Audit: how well one or more prototype apps follow the DS: DS version and embedded tokens, hard-coded values outside tokens (CSS, style attributes, Tailwind arbitrary values, inline style objects), component use (root classes, variants, home-made native controls, real computed styles against the DS), CSS overriding DS components, undecided local components, theming attributes, browser checks; then classify each deviation, rate its risk, record intentional deviations and propose remediation options (map hard-coded values to tokens, never change behaviour, prefer Figma, never force DS controls). Critique: feedback on one screen or flow (a prototype screen, a URL, a screenshot or a Figma frame) with the heuristics rubric, a screen-type checklist (sign-in, form, table, settings, dashboard and more), accessibility and states. It measures and proposes, it never edits the app. Use when the user says 'audit', 'compliance check', 'how far is the app from the DS', 'is this app in sync with the design system', 'what breaks when we upgrade the DS', 'review this screen', 'critique this flow', 'what do you think of this screen', 'does this look right', 'roast this page', 'check this sign-in screen against the checklist'. Do not use to fix (`sync`), to build screens (`prototype`), to run the browser test suite of a prototype (`validate`) or to promote local components (`contribute`). Also use for the same request in any language."
+description: "Two read-only modes. Audit: how well one or more prototype apps follow the DS: DS version and embedded tokens, hard-coded values outside tokens (CSS, style attributes, Tailwind arbitrary values, inline style objects), component use (root classes, variants, home-made native controls, real computed styles against the DS), CSS overriding DS components, undecided local components, theming attributes, browser checks; then classify each deviation, rate its risk, record intentional deviations and propose remediation options (map hard-coded values to tokens, never change behaviour, prefer Figma, never force DS controls). Critique: feedback on one screen or flow (a prototype screen, a URL, a screenshot or a Figma frame) with the heuristics rubric, a screen-type checklist (sign-in, form, table, settings, dashboard and more), accessibility, states and visual craft inside the DS (hierarchy, spacing, alignment, typography). It measures and proposes, it never edits the app. Use when the user says 'audit', 'compliance check', 'how far is the app from the DS', 'is this app in sync with the design system', 'what breaks when we upgrade the DS', 'review this screen', 'critique this flow', 'what do you think of this screen', 'does this look right', 'roast this page', 'check this sign-in screen against the checklist'. Do not use to fix (`sync`), to build screens (`prototype`), to run the browser test suite of a prototype (`validate`) or to promote local components (`contribute`). Also use for the same request in any language."
 ---
 
 # Review: audit an app against the DS, or critique a screen
@@ -21,7 +21,7 @@ Write findings as [references/writing.md](references/writing.md) says, in both m
 | Mode | Goal | Signs in the request | Workflow |
 |---|---|---|---|
 | **Audit** | How far each app is in sync with the DS, where it deviates, whether that matters, what it risks | "audit", "compliance", DS, tokens, upgrade, `sync`, one or more whole apps | Steps 1–8 below |
-| **Critique** | Is this screen or flow clear, usable and complete for its job | "review this screen", "feedback", "does this look right", a screenshot, a Figma frame, a URL, one route | [references/critique.md](references/critique.md) |
+| **Critique** | Is this screen or flow clear, usable, complete and well made for its job (visual craft inside the DS: `references/craft.md`) | "review this screen", "feedback", "does this look right", a screenshot, a Figma frame, a URL, one route | [references/critique.md](references/critique.md) |
 
 - A mode the user names wins.
 - Otherwise: one screen, one flow or an image → critique; one app or more, or anything about the DS → audit.
@@ -187,7 +187,7 @@ Read `references/remediation.md` and follow it. In short:
 ## Rules
 
 - Read and propose only. Never edit the app, the registry or the DS in this skill; never open a fix PR.
-- State the mode in the first line; critique follows `references/critique.md`, audit steps 1–8.
+- State the mode in the first line; critique follows `references/critique.md` (it always loads `references/craft.md`; craft findings are Should fix at most, except CR-08 and CR-09 which keep the `validate` severity; no overall score; `validation.py craft` writes its report under `<paths.validation>/<app>/craft/<date>/` in the project), audit steps 1–8.
 - Write as `references/writing.md` says: plain words, a visible element or `file:line` for every point, strengths named, no score that replaces findings.
 - Options change CSS values only; never DOM, classes used by scripts, text, flow or behaviour.
 - Never force a DS control when the home-made UI matches Figma; never invent a token for a value the DS lacks.
