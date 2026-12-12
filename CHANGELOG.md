@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.23.0 · 2026-12-12
+The Figma link in a handoff email opened the file in Design mode. Developers and QA read the design in Dev Mode (measurements, tokens, code), so a project had to edit every link by hand, or edit its copy of `share` (which a kit update then overwrote). `share` now opens the link in Dev Mode by itself.
+
+Added
+- `share/scripts/draft_email.py`: a figma.com `/design/` or `/file/` link gets `m=dev` (an `m=` already there is replaced; `node-id` and other query parts stay). Other links (`/board/`, `/make/`, other hosts) are not touched.
+- `kit.config.json > email.figmaDevMode` (default `true`) and `--no-dev-mode`: `false` keeps the link as given. Default added in `kitconf.py` and `kitconf.js`, row in `docs/config.md`, bullet in the `share` skill.
+
+Changed
+- The Figma link in a draft email now ends with `m=dev` unless the project turns it off. This is the only change of output; set `email.figmaDevMode: false` to get the old links.
+
+Upgrade
+- A kit update brings it. A project that wants the old links sets `email.figmaDevMode: false`.
+- A project that carried this change as a hand edit of its copy of the kit can drop the edit: the update contains it.
+
+Tests: `draft_email.py --selftest` (`dev_link`: node-id kept, `m=design` replaced, `/board/` and empty link untouched) and `tests/e2e.py` (default, `--no-dev-mode`, `email.figmaDevMode: false`; the version).
+
 ## 0.22.0 · 2026-12-12
 The catalogue holds the Figma component, key and node of each DS component, but a developer who wanted Code Connect had to retype every mapping by hand. `document` now turns those mappings into Code Connect files and lists the components it could not map.
 

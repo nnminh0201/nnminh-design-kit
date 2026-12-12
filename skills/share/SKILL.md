@@ -25,7 +25,7 @@ Result: **one email draft** in the user's mail connector (or plain text to paste
 Ask everything missing in one round (at most 4 questions):
 1. **The zip.** None yet: build it with `handoff` first (size and blocked-file step done: no `.js`, under `handoff.maxZipMB`). A package whose `pkg.json > status` is `awaiting-figma` is a draft: run `wireflow` (update the board, `setmap`), then `pkg.py relink --zip` of `handoff`, and use the new zip.
 2. **App** (id or name from `kit.config.json > apps`), **work-item name** as the user says it (may include the code, e.g. `[1234] Scheduled tasks`), **version** (default: read from the package).
-3. **Figma link:** from the Figma step of this session, else ask. **Demo link:** `home` in `flows.json`, else `deploy.site` + app path; confirm with the user. Never invent a link.
+3. **Figma link:** from the Figma step of this session, else ask. **Demo link:** `home` in `flows.json`, else `deploy.site` + app path; confirm with the user. Never invent a link. The script opens the Figma link in Dev Mode by itself (adds `m=dev`, keeps `node-id`): pass the link as it is, do not edit it by hand; `email.figmaDevMode: false` or `--no-dev-mode` keeps it as given.
 4. **Recipients** (To, Cc) and signature: ask every time. Never write email addresses into the repository, a PR or a shared report.
 
 ## Step 1. Compose
@@ -41,6 +41,7 @@ python3 -I skills/share/scripts/draft_email.py "<package>.zip" --app <app id> --
 - NOTE: missing links, zip over `handoff.maxZipMB`, no feature list or changelog, demo link derived from config.
 - Long lists keep the first `email.maxItems` items (default 12; `--max-items` overrides) and point to the file in the package for the rest. "Out of scope" rows are not key features.
 - The project keeps its own short layout: `kit.config.json > email.template` (or `--template`) is a `.md`/`.txt` or `.html` file with placeholders (`{greeting}`, `{intro}`, `{figma}`, `{demo}`, `{sections}`, `{package}`, `{how_to_open}`, `{feedback}`, `{thanks}`, `{signature}`, `{feature}`, `{version}`, `{app}`, `{pbi}`, `{subject}`, `{attachment}`; `{language}` in the path). The table above is then only the material: the template decides what appears and in which order. A NOTE lists placeholders it does not know. Without a template the kit layout is used.
+- `email.figmaDevMode: false` (or `--no-dev-mode`): the Figma link stays as given. By default the script adds `m=dev` to a figma.com `/design/` or `/file/` link so it opens in Dev Mode (`node-id` and other query parts stay).
 - `email.demoLinks: false` (or `--no-demo`): the project sends no prototype or demo links by mail. The email has no demo item and no flow links (numbering shifts up); a `--demo` value is ignored with a NOTE. Do not ask for a demo link then.
 
 ## Step 2. Rewrite section 3 for business readers (required)
