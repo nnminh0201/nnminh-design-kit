@@ -45,6 +45,7 @@ SELFTESTS = [
     [PY, S / "review/scripts/audit_app.py", "--selftest"],
     [PY, S / "kickoff/scripts/scaffold.py", "--selftest"],
     [PY, KIT / "scripts/rules.py", "--selftest"],
+    [PY, KIT / "scripts/figma_tokens.py", "--selftest"],
     [PY, S / "share/scripts/draft_email.py", "--selftest"],
     [PY, S / "review/scripts/audit_map_tokens.py", "--selftest"],
     [PY, S / "annotate/scripts/spec_md.py", "--selftest"],
@@ -138,7 +139,8 @@ def main():
               [PY, S / "wireflow/scripts/demo_links.py", "fill", "--help"],
               [PY, S / "annotate/scripts/spec_md.py", "--help"], ["node", S / "annotate/scripts/capture.js", "--help"],
               ["node", S / "validate/scripts/validate.js", "--help"], [PY, KIT / "scripts/kitconf.py", "--help"],
-              [PY, KIT / "scripts/rules.py", "--help"], [PY, S / "context/scripts/decisions.py", "--help"],
+              [PY, KIT / "scripts/rules.py", "--help"], [PY, KIT / "scripts/figma_tokens.py", "--help"],
+              [PY, S / "context/scripts/decisions.py", "--help"],
               [PY, S / "document/scripts/catalog.py", "--help"], [PY, S / "verify/scripts/verify.py", "--help"],
               [PY, S / "define/scripts/extract_rules.py", "--help"], [PY, KIT / "scripts/waves.py", "--help"],
               [PY, S / "explore/scripts/explore.py", "--help"]):
@@ -173,6 +175,17 @@ def main():
     check((d / "apps/acme-web/settings/index.html").is_file(), "kickoff: html multi app", out)
     check((d / "rules/README.md").is_file(), "kickoff: creates the project rules folder", out)
     run([PY, KIT / "scripts/kitconf.py", "check"], d)
+    fg = Path(tempfile.mkdtemp(prefix="kit-figma-defs-"))   # figma_tokens.py: names map, values are never printed
+    write(fg / "defs.json", json.dumps({"Text/Secondary": "#6b7280", "font size/Body": "16px", "brand/primary": "#ff0000"}))
+    out = run([PY, KIT / "scripts/figma_tokens.py", "to-token", "--defs", fg / "defs.json"], d)
+    check("Text/Secondary" in out and "--acme-text-secondary" in out and "--acme-font-size-body" in out
+          and "3 variable(s) · 2 mapped · 1 no token" in out.strip().splitlines()[-1]
+          and "ff0000" not in out.lower() and "6b7280" not in out and "16px" not in out,
+          "figma_tokens.py to-token: names map to DS tokens, unknown name is no token, no Figma value printed", out)
+    out = run([PY, KIT / "scripts/figma_tokens.py", "to-variable", "--acme-text-secondary", "--acme-nothing"], d)
+    check("--acme-text-secondary → text/secondary" in out and "--acme-nothing → no variable" in out,
+          "figma_tokens.py to-variable", out)
+    shutil.rmtree(fg)
     out = run([PY, KIT / "scripts/kitconf.py", "skills"], d)
     check("handoff" in out and "sonnet" in out, "skills.<name> model/effort hints", out)
     CS = S / "kickoff/scripts/claude_settings.py"
