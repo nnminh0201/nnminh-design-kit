@@ -69,7 +69,7 @@ A page rebuilt in another stack (an HTML page and its Vue port) or refactored: `
 
 ### Shots of one change
 
-`python3 $V snap --app <id> --name <change> --tag before|after [--screens S01,S02]` takes screenshots of the screens a change touches (1280 and 390 px, first DS mode, no checks, no flows) into `<paths.validation>/<app>/changes/<change>/`. `python3 $V changes --app <id> --name <change> [--note S01="what changed"]` pairs them, compares pixels with the rule of `run`, and writes `before-after.md` (template `skills/prototype/assets/before-after.md`): both images and the changed share per row, your note, and an empty "Intended?" column for the reviewer. `prototype` calls them (its step 3b). They never touch the baseline.
+`python3 $V snap --app <id> --name <change> --tag before|after [--screens S01,S02]` takes screenshots of every state of the listed screens (1280 and 390 px unless a screen has its own `viewports`, first DS mode, no checks, no flows) into `<paths.validation>/<app>/changes/<change>/`. `python3 $V changes --app <id> --name <change> [--note S01="what changed"]` pairs them, compares pixels with the rule of `run`, and writes `before-after.md` (template `skills/prototype/assets/before-after.md`): both images and the changed share per row, your note, and an empty "Intended?" column for the reviewer. `prototype` calls them (its step 3b). They never touch the baseline.
 
 ## Step 4. Report
 

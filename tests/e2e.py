@@ -189,6 +189,8 @@ def main():
     check("## Step 3b" in ps and "$V snap" in ps and "$V changes" in ps and "before-after.md" in ps,
           "prototype SKILL.md: step 3b (before shots), the after shots and the changes file")
     check("$V snap" in vs and "$V changes" in vs, "validate SKILL.md names snap and changes")
+    check("every state of the listed screens" in ps and "own `viewports`" in ps and "every state of the listed screens" in vs,
+          "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
     check(vers == ["0.19.0"] * 3 and "## 0.19.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
@@ -1004,6 +1006,14 @@ def main():
             check(cmd_md.is_file() and "Banner added" in md and link and (cmd_md.parent / link.group(1)).is_file()
                   and len(out.strip().splitlines()) <= 2 and "Report:" in out,
                   "validation.py changes: before-after.md with the note, resolving image links, two lines of output", md[:1500] + out)
+            # a view that fails (a step that cannot run) is reported, never dropped silently; the other shots are kept
+            write(chg / "plan.json", json.dumps({"screens": [{"id": "S01", "route": ""},
+                                                             {"id": "S03", "route": "", "steps": [{"click": "#no-such-control", "timeout": 300}]}]}))
+            out = run([PY, S / "validate/scripts/validation.py", "snap", "--app", "acme-web", "--dir", chg, "--name", "2026-12-11-bad",
+                       "--viewports", "1280", "--tag", "before"], d, expect=1)
+            check(out.count("ERROR:") == 1 and "S03 default 1280: step 1" in out
+                  and len(list((chg / "changes/2026-12-11-bad/before").glob("*.png"))) == 1,
+                  "validation.py snap: a view with no shot is named in one ERROR line; the shots that worked are kept", out)
         finally:
             srv2.shutdown()
 

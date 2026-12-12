@@ -72,8 +72,8 @@ Match levels (Available / Close / Tokens only / Missing) and the classification 
 Skip it for a new screen, a new app or a new page, and say so in the report. Reason: the reviewer needs to see what moved, and the "before" cannot be taken after the first edit. Unattended runs do it too.
 
 1. Name the change `<YYYY-MM-DD>-<slug>` (two to four lowercase words).
-2. List the screens and states the change touches (from the step 3 table) as screens of the app's validation plan. No plan yet: `python3 $V init --app <id>` (`--page <file>` for one page) and keep those screens. A dialog or empty state the change adds or alters is a state of its screen.
-3. Before the first edit: `python3 $V snap --app <id> --name <name> --tag before --screens <ids>` (`V=<kit>/skills/validate/scripts/validation.py`). It shoots 1280 and 390 px in the first DS mode and runs no checks. It keeps earlier before shots of the same name; use `--force` only while the app is still untouched.
+2. List the screens the change touches (from the step 3 table) as screens of the app's validation plan. No plan yet: `python3 $V init --app <id>` (`--page <file>` for one page) and keep those screens. A dialog or empty state the change adds or alters is a state of its screen. `snap` shoots every state of the listed screens plus the plan's global `states`, so a plan with many named states (brands, text size) makes it slower; pass only this change's screens in `--screens`.
+3. Before the first edit: `python3 $V snap --app <id> --name <name> --tag before --screens <ids>` (`V=<kit>/skills/validate/scripts/validation.py`). It shoots 1280 and 390 px (a screen with its own `viewports` in the plan keeps them) in the first DS mode and runs no checks. A view that cannot be shot (a step or route fails) stops it with one `ERROR:` line naming the view; the other shots are kept. It keeps earlier before shots of the same name; use `--force` only while the app is still untouched.
 
 ## Step 4. Component gate (mandatory)
 

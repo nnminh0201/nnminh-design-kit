@@ -1185,6 +1185,10 @@ def cmd_snap(cfg, a):
         shutil.rmtree(tmp, ignore_errors=True)
         sys.stdout.write(p.stdout + p.stderr[-2000:])
         die("browser run failed")
+    try:
+        failed = [it for it in json.loads((tmp / "results.json").read_text(encoding="utf-8")).get("items", []) if it.get("fatal")]
+    except (OSError, ValueError):
+        failed = []
     for f in old:
         f.unlink()
     out.mkdir(parents=True, exist_ok=True)
@@ -1193,6 +1197,9 @@ def cmd_snap(cfg, a):
     shutil.rmtree(tmp, ignore_errors=True)
     n = len(list(out.glob("*.png")))
     print("%d shot(s) → %s" % (n, shown(cfg, out)))
+    if failed:   # a view with no shot would vanish from before-after.md, or read as "Removed": say it now
+        die("%d view(s) have no shot (the others are kept): %s" % (len(failed), "; ".join(
+            "%s %s %s: %s" % (it["screen"], it["state"], it["vp"], it["fatal"]) for it in failed[:3])))
     if a.tag == "after":
         print("Next: validation.py changes --app %s --name %s [--note S01=\"what changed\"]" % (a.app, a.name))
 
@@ -1251,11 +1258,19 @@ def cmd_changes(cfg, a):
             die("--note %s: no such screen in the shots (screens: %s)" % (sid, ", ".join(screens)))
         notes[key] = text
     tr = lambda key, **kw: t(cfg, "prototype." + key, **kw)
-    th, min_px = pixel_limits(cfg, a)
+    plan_file = vdir(cfg, a.app) / "plan.json"   # plan.threshold / plan.minPixels count here as in run
+    th, min_px = pixel_limits(cfg, a, json.loads(plan_file.read_text(encoding="utf-8")) if plan_file.is_file() else None)
     ddir.mkdir(parents=True, exist_ok=True)
     for old in ddir.glob("*.png"):
         old.unlink()
-    rel = lambda folder, name: os.path.relpath(folder / name, md_dir).replace(os.sep, "/")
+    def rel(folder, name):
+        """Link target of an image, relative to the Markdown. A space or bracket needs <...> in Markdown; another drive on Windows
+        has no relative path, so a file:// link."""
+        try:
+            r = os.path.relpath(folder / name, md_dir).replace(os.sep, "/")
+        except ValueError:
+            return (folder / name).resolve().as_uri()
+        return "<%s>" % r if re.search(r"[\s()]", r) else r
     rows, unchanged, new = [], [], 0
     for p in pairs:
         where = "%s · %s · %s" % (p["screen"], p["state"], p["vp"])
@@ -1974,15 +1989,33 @@ def selftest():
         except SystemExit:
             pass
         # an artifacts folder: the links still resolve from the Markdown's folder
-        art = d / "art"
+        art = d / "My Shots"
         abase = art / "a/changes/n2"
         for side, blk in (("before", False), ("after", True)):
             (abase / side).mkdir(parents=True)
             png(abase / side / "s01__default__1280__light.png", block=blk)
         changes("n2", artifacts=str(art))
         md2 = (d / "docs/validation/a/changes/n2/before-after.md").read_text(encoding="utf-8")
-        link = re.search(r"!\[\]\(([^)]+)\)", md2).group(1)
+        m2 = re.search(r"!\[\]\((<[^>]+>|[^)\s]+)\)", md2)   # a bare space is not a link target in Markdown: it needs <...>
+        assert m2, md2
+        link = m2.group(1).strip("<>")
         assert (d / "docs/validation/a/changes/n2" / link).resolve().is_file(), link
+        # a path that cannot be made relative (another drive on Windows): a file:// link, no traceback
+        real_rel = os.path.relpath
+        os.path.relpath = lambda *a_, **k: (_ for _ in ()).throw(ValueError("path is on mount 'C:', start on mount 'D:'"))
+        try:
+            changes("n2", artifacts=str(art))
+        finally:
+            os.path.relpath = real_rel
+        assert "![](<file://" in (d / "docs/validation/a/changes/n2/before-after.md").read_text(encoding="utf-8") or "![](file://" in (d / "docs/validation/a/changes/n2/before-after.md").read_text(encoding="utf-8")
+        # plan.json minPixels / threshold apply, as in run: a 1600 px change under minPixels 100000 and threshold 100 is "same"
+        (d / "docs/validation/a/plan.json").write_text(json.dumps({"minPixels": 100000, "threshold": 100}), encoding="utf-8")
+        for side, blk in (("before", False), ("after", True)):
+            (d / "docs/validation/a/changes/n4" / side).mkdir(parents=True)
+            png(d / "docs/validation/a/changes/n4" / side / "s01__default__1280__light.png", block=blk)
+        out4 = changes("n4")
+        assert out4.startswith("0 changed · 1 unchanged"), out4
+        (d / "docs/validation/a/plan.json").unlink()
     # Pillow missing: the file is still written, with n/a instead of a percentage
     globals()["diff"] = lambda *a_, **k: {"status": "skipped", "why": "Pillow not installed"}
     try:
