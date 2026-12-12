@@ -14,5 +14,21 @@
   "prototype.nothing": "Không có màn hình nào đổi.",
   "prototype.none": "không có",
   "prototype.noPillow": "n/a (chưa cài Pillow)",
-  "prototype.sizeChange": "Kích thước đổi: {why}"
+  "prototype.sizeChange": "Kích thước đổi: {why}",
+  "prototype.figmaTitle": "Khung Figma và bản dựng · {name}",
+  "prototype.figmaMeta": "{date} · {ds} · độ rộng {widths} px",
+  "prototype.noiseNote": "Figma và Chromium hiển thị chữ khác nhau, nên vẫn có một số điểm ảnh lệch dù bản dựng đã khớp khung. Hãy đọc con số cùng với hai ảnh. Báo cáo này chỉ cho thấy chỗ khác, không đánh giá đạt hay không đạt.",
+  "prototype.comparedTitle": "So khung với bản dựng",
+  "prototype.matchTitle": "Khớp",
+  "prototype.frame": "Khung Figma",
+  "prototype.build": "Bản dựng",
+  "prototype.differing": "Điểm ảnh lệch",
+  "prototype.heightHead": "Chiều cao",
+  "prototype.height": "Chiều cao: khung {a} px · bản dựng {b} px ({d})",
+  "prototype.sameHeight": "bằng nhau",
+  "prototype.onlyFrame": "Chỉ có ở khung",
+  "prototype.onlyBuild": "Chỉ có ở bản dựng",
+  "prototype.otherWidthFrame": "Khung có màn hình này ở độ rộng {widths} px nên hai ảnh không được so với nhau; hãy xuất khung và chụp bản dựng cùng một độ rộng",
+  "prototype.otherWidthBuild": "Bản dựng có màn hình này ở độ rộng {widths} px nên hai ảnh không được so với nhau; hãy xuất khung và chụp bản dựng cùng một độ rộng",
+  "prototype.noDifference": "Không có màn hình nào khác biệt."
 }

@@ -15,6 +15,10 @@ Commands:
                                    '## Patterns' section of catalog.md ('### <Name>' with '- Class:', '- Use:') and
                                    ds.json > patterns ([{"name", "classes", "use"}]). Works without catalog.json.
   catalog.py show <id|.class>      Print one component (or page pattern) as JSON.
+  catalog.py by-figma <key|node|name>
+                                   The component a Figma instance maps to (catalog.json > figma): its component key, then
+                                   its node id (1-2 and 1:2 are the same), then its component name (case-insensitive).
+                                   Prints it as JSON (a deprecated one with its status and replacement) or says none maps.
   catalog.py deviations [words]    Intentional deviations, "needs design confirmation" and "proposal" items of the DS
                                    (ds.json > deviations: a list, or a JSON file in the profile holding one; each
                                    {"component", "kind", "text", "where"?}); words filter by component or text.
@@ -406,6 +410,37 @@ def cmd_show(cfg, d, a):
     die("component %s not found" % a.id)
 
 
+def node_id(s):
+    """A Figma node id written with '-' (URL) or ':' (API) compares as the same id."""
+    return str(s or "").strip().replace("-", ":")
+
+
+def by_figma(data, q):
+    """The component whose figma.key equals q, else figma.node (1-2 = 1:2), else figma.component (trimmed, case-insensitive).
+    An empty query or an empty field never matches. Names and ids only: no Figma value (colour, size, font) is read."""
+    q = (q or "").strip()
+    if not q:
+        return None
+    comps = data.get("components") or []
+    fig = [(c, c.get("figma") or {}) for c in comps]
+    tests = (lambda f: str(f.get("key") or "").strip() == q,
+             lambda f: node_id(f.get("node")) == node_id(q),
+             lambda f: str(f.get("component") or "").strip().lower() == q.lower())
+    for t in tests:
+        for c, f in fig:
+            if t(f):
+                return c
+    return None
+
+
+def cmd_by_figma(cfg, d, a):
+    c = by_figma(load_any(cfg, d), a.query)
+    if c:
+        print(json.dumps(c, ensure_ascii=False, indent=2))
+    else:
+        print('No component maps to "%s" (catalog.json > figma): use the build ladder.' % a.query)
+
+
 KINDS = ("intentional", "confirm", "proposal")
 
 
@@ -565,6 +600,20 @@ def selftest():
         cmd_deviations(cfg2, d / "ds", argparse.Namespace(words=["dialog"]))
     assert "56 px" in buf.getvalue() and "Tabs" not in buf.getvalue(), buf.getvalue()
     assert deviations({"_ds": {"deviations": [{"component": "A", "text": "t"}]}}, d) == [{"component": "A", "text": "t"}]
+    comps = {"components": [
+        {"id": "button", "figma": {"component": "Button", "key": "k1", "node": "1:2"}},
+        {"id": "chip", "figma": {"component": "", "key": "", "node": ""}},
+        {"id": "link-old", "status": "deprecated", "replacedBy": "link", "figma": {"component": "", "key": "", "node": "3:4"}}]}
+    assert by_figma(comps, "k1")["id"] == "button" and by_figma(comps, "1-2")["id"] == "button" and by_figma(comps, "1:2")["id"] == "button"
+    assert by_figma(comps, "button")["id"] == "button" and by_figma(comps, "BUTTON ")["id"] == "button"
+    assert by_figma(comps, "") is None and by_figma(comps, "  ") is None and by_figma(comps, "nothing") is None
+    lo = by_figma(comps, "3-4")
+    assert lo["id"] == "link-old" and lo["status"] == "deprecated" and lo["replacedBy"] == "link", lo
+    assert by_figma({"components": [{"id": "x"}, {"id": "y", "figma": None}]}, "x") is None, "no figma field: no match"
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cmd_by_figma({"_ds": {}}, d / "none", argparse.Namespace(query="Nope"))
+    assert 'No component maps to "Nope" (catalog.json > figma): use the build ladder.' in buf.getvalue(), buf.getvalue()
     print("catalog.py selftest OK")
 
 
@@ -579,6 +628,7 @@ def main():
     sub.add_parser("build"); sub.add_parser("check"); sub.add_parser("patterns")
     p = sub.add_parser("find"); p.add_argument("words", nargs="+")
     p = sub.add_parser("show"); p.add_argument("id")
+    p = sub.add_parser("by-figma"); p.add_argument("query", help="Figma component key, node id (1-2 or 1:2) or component name")
     p = sub.add_parser("deviations"); p.add_argument("words", nargs="*")
     p = sub.add_parser("set"); p.add_argument("id")
     p.add_argument("--status"); p.add_argument("--replaced-by"); p.add_argument("--reason")
@@ -587,7 +637,7 @@ def main():
     p = sub.add_parser("scan"); p.add_argument("--app", required=True)
     a = ap.parse_args()
     cfg, d = profile(a)
-    {"build": cmd_build, "check": cmd_check, "find": cmd_find, "show": cmd_show, "set": cmd_set, "scan": cmd_scan, "patterns": cmd_patterns,
+    {"build": cmd_build, "check": cmd_check, "find": cmd_find, "show": cmd_show, "by-figma": cmd_by_figma, "set": cmd_set, "scan": cmd_scan, "patterns": cmd_patterns,
      "deviations": cmd_deviations}[a.cmd](cfg, d, a)
 
 

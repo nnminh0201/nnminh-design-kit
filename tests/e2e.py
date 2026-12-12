@@ -45,6 +45,7 @@ SELFTESTS = [
     [PY, S / "review/scripts/audit_app.py", "--selftest"],
     [PY, S / "kickoff/scripts/scaffold.py", "--selftest"],
     [PY, KIT / "scripts/rules.py", "--selftest"],
+    [PY, KIT / "scripts/figma_tokens.py", "--selftest"],
     [PY, S / "share/scripts/draft_email.py", "--selftest"],
     [PY, S / "review/scripts/audit_map_tokens.py", "--selftest"],
     [PY, S / "annotate/scripts/spec_md.py", "--selftest"],
@@ -220,7 +221,8 @@ def main():
               [PY, S / "wireflow/scripts/demo_links.py", "fill", "--help"],
               [PY, S / "annotate/scripts/spec_md.py", "--help"], ["node", S / "annotate/scripts/capture.js", "--help"],
               ["node", S / "validate/scripts/validate.js", "--help"], [PY, KIT / "scripts/kitconf.py", "--help"],
-              [PY, KIT / "scripts/rules.py", "--help"], [PY, S / "context/scripts/decisions.py", "--help"],
+              [PY, KIT / "scripts/rules.py", "--help"], [PY, KIT / "scripts/figma_tokens.py", "--help"],
+              [PY, S / "context/scripts/decisions.py", "--help"],
               [PY, S / "document/scripts/catalog.py", "--help"], [PY, S / "verify/scripts/verify.py", "--help"],
               [PY, S / "define/scripts/extract_rules.py", "--help"], [PY, KIT / "scripts/waves.py", "--help"],
               [PY, S / "explore/scripts/explore.py", "--help"]):
@@ -258,6 +260,17 @@ def main():
     check((d / "apps/acme-web/settings/index.html").is_file(), "kickoff: html multi app", out)
     check((d / "rules/README.md").is_file(), "kickoff: creates the project rules folder", out)
     run([PY, KIT / "scripts/kitconf.py", "check"], d)
+    fg = Path(tempfile.mkdtemp(prefix="kit-figma-defs-"))   # figma_tokens.py: names map, values are never printed
+    write(fg / "defs.json", json.dumps({"Text/Secondary": "#6b7280", "font size/Body": "16px", "brand/primary": "#ff0000"}))
+    out = run([PY, KIT / "scripts/figma_tokens.py", "to-token", "--defs", fg / "defs.json"], d)
+    check("Text/Secondary" in out and "--acme-text-secondary" in out and "--acme-font-size-body" in out
+          and "3 variable(s) · 2 mapped · 1 no token" in out.strip().splitlines()[-1]
+          and "ff0000" not in out.lower() and "6b7280" not in out and "16px" not in out,
+          "figma_tokens.py to-token: names map to DS tokens, unknown name is no token, no Figma value printed", out)
+    out = run([PY, KIT / "scripts/figma_tokens.py", "to-variable", "--acme-text-secondary", "--acme-nothing"], d)
+    check("--acme-text-secondary → text/secondary" in out and "--acme-nothing → no variable" in out,
+          "figma_tokens.py to-variable", out)
+    shutil.rmtree(fg)
     out = run([PY, KIT / "scripts/kitconf.py", "skills"], d)
     check("handoff" in out and "sonnet" in out, "skills.<name> model/effort hints", out)
     CS = S / "kickoff/scripts/claude_settings.py"
@@ -274,12 +287,23 @@ def main():
     check("## Step 3b" in ps and "$V snap" in ps and "$V changes" in ps and "before-after.md" in ps,
           "prototype SKILL.md: step 3b (before shots), the after shots and the changes file")
     check("$V snap" in vs and "$V changes" in vs, "validate SKILL.md names snap and changes")
+    # prototype and mockup: Figma frame of the DS as input, and the comparison (names only, never a file key)
+    ms = (S / "mockup/SKILL.md").read_text(encoding="utf-8")
+    check(all(x in ps for x in ("Figma frame of the project's DS", "figma_tokens.py to-token", "by-figma", "No token",
+                                "## Step 6c", "--left figma --right after", "figma-vs-build.md", "names only"))
+          and ps.find("## Step 6.") < ps.find("## Step 6c") < ps.find("## Step 7."),
+          "prototype SKILL.md: Figma frame input (step 1), step 6c between 6 and 7, report, names-only rule")
+    check("figma_tokens.py to-variable" in ms and "4b" in ms and "--tag figma" in ms and "-specs" in ms and "--left figma" in ms
+          and "does not change `pass`" in ms and "validation plan" in ms,
+          "mockup SKILL.md: to-variable in 3a, check 4b with --tag figma, -specs, --left figma, the comparison does not change pass")
+    check(not re.search(r"figma\.com/(design|file|make|board)/[A-Za-z0-9]{12,}", ps + ms),
+          "prototype and mockup SKILL.md hold no Figma file key")
     check("every state of the listed screens" in ps and "own `viewports`" in ps and "every state of the listed screens" in vs,
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.20.0"] * 3 and "## 0.20.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.20.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.21.0"] * 3 and "## 0.21.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.21.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     shutil.rmtree(d / ".claude")
 
     # wave status file and the next step (waves.py, kitconf.py next, brief.skip)
@@ -1091,6 +1115,59 @@ def main():
             check(cmd_md.is_file() and "Banner added" in md and link and (cmd_md.parent / link.group(1)).is_file()
                   and len(out.strip().splitlines()) <= 2 and "Report:" in out,
                   "validation.py changes: before-after.md with the note, resolving image links, two lines of output", md[:1500] + out)
+            # snap --tag figma: frame PNGs land next to the build shots under the same names, with no browser and no plan
+            try:
+                from PIL import Image as FigImg
+            except ImportError:
+                FigImg = None
+                print("skip  validation.py snap --tag figma (Pillow not installed)")
+            if FigImg:
+                cdir = d / "chg/changes/2026-12-11-t"
+                fr = d / "frames"
+                fr.mkdir()
+                for w in (390, 1280):
+                    FigImg.new("RGB", (w, 700), (240, 240, 240)).save(fr / ("f%d.png" % w))
+                shots_before = sorted(f.name for f in (cdir / "before").glob("*.png"))
+                shots_after = sorted(f.name for f in (cdir / "after").glob("*.png"))
+                FG = [PY, S / "validate/scripts/validation.py", "snap", "--app", "acme-web", "--dir", chg, "--name", "2026-12-11-t", "--tag", "figma"]
+                out = run(FG + ["--image", "S01=%s" % (fr / "f390.png"), "--image", "S02=%s" % (fr / "f1280.png")], d)
+                fshots = sorted(f.name for f in (cdir / "figma").glob("*.png"))
+                check(len(out.strip().splitlines()) == 2 and out.startswith("2 frame(s)") and "Next:" in out and "--viewports 390,1280" in out
+                      and "changes --left figma --right after" in out,
+                      "validation.py snap --tag figma: two lines, the frames and the next step", out)
+                check(fshots == ["s01__default__390__light.png", "s02__default__1280__light.png"]
+                      and "s01__default__390__light.png" in shots_after and "s02__default__1280__light.png" in shots_after,
+                      "validation.py snap --tag figma: frame shots are named like the after shots, so they pair", "%s | %s" % (fshots, shots_after))
+                out = run(FG + ["--image", "S01=%s" % (fr / "f390.png")], d)
+                check(len(list((cdir / "figma").glob("*.png"))) == 2, "validation.py snap --tag figma: importing a screen again replaces its file", out)
+                (fr / "fake.png").write_text("not a png")
+                out = run(FG + ["--image", "S01=%s" % (fr / "fake.png")], d, expect=1)
+                check(out.startswith("ERROR:") and "PNG" in out and len(out.strip().splitlines()) == 1,
+                      "validation.py snap --tag figma: a file that is not a PNG stops with one ERROR line", out)
+                out = run(FG, d, expect=1)
+                check(out.startswith("ERROR:") and "--image" in out, "validation.py snap --tag figma: no --image stops with an ERROR line", out)
+                out = run(SN + ["--tag", "after", "--image", "S01=%s" % (fr / "f390.png")], d, expect=1)
+                check(out.startswith("ERROR:") and "--tag figma" in out, "validation.py snap: --image with another tag stops with an ERROR line", out)
+                check(sorted(f.name for f in (cdir / "before").glob("*.png")) == shots_before
+                      and sorted(f.name for f in (cdir / "after").glob("*.png")) == shots_after
+                      and cmd_md.read_text() == md,
+                      "validation.py snap --tag figma: the before and after shots and before-after.md are untouched")
+                # changes --left figma --right after: figma-vs-build.md next to before-after.md, which stays as it was
+                CH = [PY, S / "validate/scripts/validation.py", "changes", "--app", "acme-web", "--dir", chg, "--name", "2026-12-11-t"]
+                diff_before = sorted(f.name for f in (cdir / "diff").glob("*"))
+                out = run(CH + ["--left", "figma", "--right", "after", "--note", "S01=Header differs"], d)
+                fvb = cdir / "figma-vs-build.md"
+                fmd = fvb.read_text()
+                flinks = re.findall(r"!\[\]\(<?([^)>]+)>?\)", fmd)
+                check(len(out.strip().splitlines()) == 2 and "differing" in out.splitlines()[0] and "Report:" in out.splitlines()[1]
+                      and "Header differs" in fmd and len(flinks) >= 4 and all((cdir / x).is_file() for x in flinks)
+                      and any(x.startswith("figma/") for x in flinks) and any(x.startswith("after/") for x in flinks)
+                      and "Text rendering differs between Figma and Chromium" in fmd and "Height: frame 700 px" in fmd,
+                      "validation.py changes --left figma --right after: figma-vs-build.md with both image links, the noise note and the heights", fmd[:1500] + out)
+                check(cmd_md.read_text() == md and sorted(f.name for f in (cdir / "diff").glob("*")) == diff_before,
+                      "validation.py changes --left figma: before-after.md and diff/ are untouched")
+                out = run(CH + ["--left", "before", "--right", "figma"], d, expect=1)
+                check(out.startswith("ERROR:") and "figma/after" in out, "validation.py changes: a pair that is not supported stops with an ERROR line", out)
             # a view that fails (a step that cannot run) is reported, never dropped silently; the other shots are kept
             write(chg / "plan.json", json.dumps({"screens": [{"id": "S01", "route": ""},
                                                              {"id": "S03", "route": "", "steps": [{"click": "#no-such-control", "timeout": 300}]}]}))
@@ -1624,6 +1701,16 @@ def main():
     run([PY, S / "document/scripts/catalog.py", "build"], d)
     out = run([PY, S / "document/scripts/catalog.py", "check"], d) + run([PY, S / "document/scripts/catalog.py", "find", "shell"], d)
     check("Catalog OK" in out and "[page pattern]" in out, "catalog build/check/find: page patterns kept in catalog.json", out)
+    # by-figma: a Figma instance (key, node written with "-", or name) finds its component; an unknown name says so
+    keep_json = cj.read_text()
+    run([PY, S / "document/scripts/catalog.py", "set", "button", "--figma-component", "Button", "--figma-key", "k1", "--figma-node", "1:2"], d)
+    out = run([PY, S / "document/scripts/catalog.py", "by-figma", "k1"], d)
+    check('"id": "button"' in out, "catalog by-figma: the component key finds the component", out)
+    out = run([PY, S / "document/scripts/catalog.py", "by-figma", "1-2"], d)
+    check('"id": "button"' in out, "catalog by-figma: a node id written with '-' finds the component", out)
+    out = run([PY, S / "document/scripts/catalog.py", "by-figma", "Nothing Here"], d)
+    check('No component maps to "Nothing Here"' in out and '"id"' not in out, "catalog by-figma: an unknown name says no component maps", out)
+    write(cj, keep_json)
 
     # explore: named axes of difference (density from ds.json > theming), on top of the structural difference
     EX = S / "explore/scripts/explore.py"

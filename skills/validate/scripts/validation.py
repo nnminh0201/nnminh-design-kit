@@ -96,13 +96,25 @@ Every command takes --dir <folder>: plan, runs and baseline there instead of <pa
   validation.py baseline --app <id> [--run <run folder>]
       Accept the screenshots of a run (default: the latest) as the new baseline. Only after a human looked.
   validation.py snap --app <id> --name <change> --tag before|after [--screens S01,S02] [--viewports 1280,390] [--url <entry>] [--force]
+  validation.py snap --app <id> --name <change> --tag figma --image S01=<frame.png> [--image S02=<frame.png> ...]
       Screenshots of the screens a change touches (validate.js --shots-only: no checks, no flows, the first DS mode) into
       <paths.validation>/<app>/changes/<change>/<tag>/ (or <artifacts>/<app>/changes/<change>/<tag>/). The before shots of a name are
       kept: a second snap --tag before stops unless --force. Never touches the baseline.
+      --tag figma opens no browser: it imports frame PNGs (exported from Figma at 1:1) as <figma>/<screen>__default__<width>__<first DS
+      mode>.png, the name of a build shot, so that changes can pair them with the after shots. Needs Pillow; importing a screen again
+      replaces its file; a file Pillow cannot read as a PNG stops the command with nothing written.
   validation.py changes --app <id> --name <change> [--note S01="what changed"]...
       Pairs the before and after shots of a change, compares them with the same pixel rule as run, writes diff/ for the shots that
       changed and before-after.md (template skills/prototype/assets/before-after.md): a table with both images, the share of changed
       pixels, your note per screen and an empty "Intended?" column for the reviewer; unchanged shots are one line without images.
+  validation.py changes --app <id> --name <change> --left figma --right after [--note S01="what changed"]...
+      Pairs the frames of snap --tag figma with the after shots by name and writes figma-vs-build.md (template
+      skills/prototype/assets/figma-vs-build.md; never before-after.md) with the PNG differences in diff-figma/ (never diff/): both
+      images, the share of differing pixels over the area both have (a frame and a page of different height are compared over the
+      shared top-left rectangle), the heights, your note and an empty "Intended?" column. A shot on one side only is listed as "Only in
+      the frame" or "Only in the build" (a frame at another width has another name, so it shows up this way, with the other widths
+      named). It only reports: no pass or fail, no score, nothing is adjusted and the baseline is not touched. The pairs are
+      before/after (default) and figma/after; any other pair stops with ERROR. Without Pillow the file is written with n/a.
   validation.py craft --app <id> [--screens S01,S02] [--viewports 1280,390] [--url U] [--json <results.json>] [--artifacts <dir>]
       Measure the craft items CR-01 to CR-07 for review critique and prototype step 6b: validate.js --craft collects facts
       per screen, state and width (first DS mode; font sizes and weights per region, left edges, characters per line of
@@ -533,14 +545,21 @@ def cmd_init(cfg, a):
 
 # ---------- diff ----------
 
-def diff(base, new, out_png, threshold, min_px):
+def diff(base, new, out_png, threshold, min_px, overlap=False):
+    """Pixel difference of two PNGs. Sizes that differ are a "size" result, unless overlap: then the shared top-left rectangle is
+    compared (pct over that rectangle) and the result carries "sizes": [[w, h], [w, h]] (figma-vs-build: a frame and a page rarely
+    have the same height)."""
     try:
         from PIL import Image, ImageChops
     except ImportError:
         return {"status": "skipped", "why": "Pillow not installed"}
     a, b = Image.open(base).convert("RGB"), Image.open(new).convert("RGB")
+    sizes = [list(a.size), list(b.size)]
     if a.size != b.size:
-        return {"status": "changed", "why": "size %dx%d → %dx%d" % (a.size + b.size), "pct": None}
+        if not overlap:
+            return {"status": "changed", "why": "size %dx%d → %dx%d" % (a.size + b.size), "pct": None}
+        box = (0, 0, min(a.size[0], b.size[0]), min(a.size[1], b.size[1]))
+        a, b = a.crop(box), b.crop(box)
     d = ImageChops.difference(a, b)
     mask = d.convert("L").point(lambda v: 255 if v > 24 else 0)
     changed = mask.histogram()[255]
@@ -548,8 +567,12 @@ def diff(base, new, out_png, threshold, min_px):
     if changed >= min_px or pct > threshold:
         hi = Image.composite(Image.new("RGB", b.size, (255, 0, 80)), b.point(lambda v: int(v * 0.35 + 165)), mask)
         hi.save(out_png)
-        return {"status": "changed", "pct": round(pct, 2), "px": changed, "diff": out_png.name}
-    return {"status": "same", "pct": round(pct, 3), "px": changed}
+        res = {"status": "changed", "pct": round(pct, 2), "px": changed, "diff": out_png.name}
+    else:
+        res = {"status": "same", "pct": round(pct, 3), "px": changed}
+    if overlap:
+        res["sizes"] = sizes
+    return res
 
 
 # ---------- waivers + compare ----------
@@ -1163,8 +1186,78 @@ def change_dirs(cfg, a, name):
     return md_dir, (art / a.app / "changes" / name if art else md_dir)
 
 
+IMAGE_ARG = re.compile(r"^([A-Za-z0-9._-]+)=(.+)$")   # --image <screen id>=<path>
+
+
+def png_width(path):
+    """Pixel width of a PNG file, read with Pillow. ValueError (with a reason) when the file is missing, is not a PNG or is
+    damaged; ImportError when Pillow is not installed."""
+    from PIL import Image
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError("no such file")
+    try:
+        with Image.open(p) as im:
+            if im.format != "PNG":
+                raise ValueError("not a PNG file")
+            width = im.width
+        with Image.open(p) as im:
+            im.verify()
+    except ValueError:
+        raise
+    except Exception as e:   # Pillow raises several types for a file it cannot read
+        raise ValueError("Pillow cannot read it as a PNG (%s)" % ((str(e).splitlines() or [type(e).__name__])[0]))
+    return width
+
+
+def snap_figma(cfg, a):
+    """snap --tag figma: import frame PNGs under the name of a build shot (no browser; only the width is read from a frame;
+    the screen id is lowercased and slugged the way validate.js does it, so the names pair).
+    Everything is checked first: when one --image fails, nothing is written."""
+    if not a.image:
+        die("--tag figma needs --image S01=<frame.png> (repeatable): the frames exported from Figma at 1:1")
+    md_dir, img_dir = change_dirs(cfg, a, a.name)
+    mode = mode_setup(cfg)[1][0]   # the first DS mode, as for the after shots
+    todo = {}   # target file name -> source path
+    for arg in a.image:
+        m = IMAGE_ARG.match(arg or "")
+        if not m:
+            die("--image %s: use <screen id>=<png path>, the id with letters, digits, '.', '_' and '-'" % arg)
+        sid, src = m.groups()
+        try:
+            width = png_width(src)
+        except ImportError:
+            die("Pillow is not installed, so the frame widths cannot be read (pip install pillow)")
+        except ValueError as e:
+            die("--image %s: %s" % (arg, e))
+        name = "%s__default__%d__%s.png" % (re.sub(r"[^a-z0-9]+", "-", sid.lower()).strip("-") or "x", width, mode)   # as validate.js slugs the id
+        if name in todo:
+            die("--image: %s is given twice for the same screen at width %d" % (sid, width))
+        todo[name] = src
+    out = img_dir / "figma"
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        for name, src in todo.items():
+            target = out / name
+            if target.exists() and os.path.samefile(src, target):   # the frame is already there (--image pointed into figma/)
+                continue
+            shutil.copyfile(src, target)
+    except OSError as e:
+        die("cannot import the frames into %s: %s" % (shown(cfg, out), e.strerror or e))
+    widths = sorted({int(SHOT_FILE.match(n).group(3)) for n in todo})
+    print("%d frame(s) → %s" % (len(todo), shown(cfg, out)))
+    print("Next: validation.py snap --tag after --viewports %s, then changes --left figma --right after" % ",".join(map(str, widths)))
+
+
 def cmd_snap(cfg, a):
-    """Screenshots of the screens a change touches, with validate.js --shots-only: no checks, no flows, first DS mode only."""
+    """Screenshots of the screens a change touches, with validate.js --shots-only: no checks, no flows, first DS mode only.
+    --tag figma imports frame PNGs instead (snap_figma)."""
+    if getattr(a, "image", None) and a.tag != "figma":
+        die("--image goes with --tag figma only")
+    if a.tag == "figma":
+        if getattr(a, "screens", None) or getattr(a, "url", None) or getattr(a, "force", False):
+            die("--screens, --url and --force do not go with --tag figma")
+        return snap_figma(cfg, a)
     app = app_cfg(cfg, a.app)
     md_dir, img_dir = change_dirs(cfg, a, a.name)
     out = img_dir / a.tag
@@ -1217,6 +1310,7 @@ def cmd_snap(cfg, a):
 SHOT_FILE = re.compile(r"^(.+)__(.+)__(\d+)__(.+)\.png$")   # <screen>__<state>__<width>__<mode>.png, as validate.js names them
 PLACEHOLDER = re.compile(r"\{\{\s*(t\.)?([A-Za-z0-9_.]+)\s*\}\}")
 TEMPLATE = KIT / "skills" / "prototype" / "assets" / "before-after.md"
+FIGMA_TEMPLATE = KIT / "skills" / "prototype" / "assets" / "figma-vs-build.md"
 
 
 def pair_shots(before, after):
@@ -1249,17 +1343,20 @@ def _cell(text):
     return str(text).replace("|", "\\|").replace("\n", " ").strip()
 
 
-def cmd_changes(cfg, a):
-    """before/after Markdown of one change: pair the shots, compare them with diff(), fill the template."""
-    md_dir, img_dir = change_dirs(cfg, a, a.name)
-    bdir, adir, ddir = img_dir / "before", img_dir / "after", img_dir / "diff"
-    for side, folder in (("before", bdir), ("after", adir)):
-        if not (folder.is_dir() and any(folder.glob("*.png"))):
-            die("no %s shots at %s (run snap --tag %s first)" % (side, shown(cfg, folder), side))
-    pairs = pair_shots(bdir, adir)
-    screens = sorted({p["screen"] for p in pairs})
+def rel_link(md_dir, folder, name):
+    """Link target of an image, relative to the Markdown. A space or bracket needs <...> in Markdown; another drive on Windows
+    has no relative path, so a file:// link."""
+    try:
+        r = os.path.relpath(folder / name, md_dir).replace(os.sep, "/")
+    except ValueError:
+        return (folder / name).resolve().as_uri()
+    return "<%s>" % r if re.search(r"[\s()]", r) else r
+
+
+def parse_notes(raw, screens):
+    """--note S01="text" (repeatable) -> {slugged screen id: text}; a malformed note or an id that is not a screen stops."""
     notes = {}
-    for n in a.note or []:
+    for n in raw or []:
         sid, sep, text = n.partition("=")
         key = re.sub(r"[^a-z0-9]+", "-", sid.lower()).strip("-")
         if not sep or not text.strip():
@@ -1267,20 +1364,105 @@ def cmd_changes(cfg, a):
         if key not in screens:
             die("--note %s: no such screen in the shots (screens: %s)" % (sid, ", ".join(screens)))
         notes[key] = text
+    return notes
+
+
+def changes_figma(cfg, a):
+    """figma-vs-build.md: the frames of <figma>/ next to the after shots of one change, paired by name. It only reports (the share
+    of differing pixels, the heights, what exists on one side only); PNG differences go to diff-figma/, never to diff/."""
+    md_dir, img_dir = change_dirs(cfg, a, a.name)
+    fdir, adir, ddir = img_dir / "figma", img_dir / "after", img_dir / "diff-figma"
+    for side, tag, folder in (("figma", "figma", fdir), ("after", "after", adir)):
+        if not (folder.is_dir() and any(folder.glob("*.png"))):
+            die("no %s shots at %s (run snap --tag %s first)" % (side, shown(cfg, folder), tag))
+    pairs = pair_shots(fdir, adir)   # side "before" = only the frame, "after" = only the build
+    notes = parse_notes(a.note, sorted({p["screen"] for p in pairs}))
+    tr = lambda key, **kw: t(cfg, "prototype." + key, **kw)
+    plan_file = vdir(cfg, a.app) / "plan.json"
+    th, min_px = pixel_limits(cfg, a, json.loads(plan_file.read_text(encoding="utf-8")) if plan_file.is_file() else None)
+    ddir.mkdir(parents=True, exist_ok=True)
+    for old in ddir.glob("*.png"):
+        old.unlink()
+    rel = lambda folder, name: rel_link(md_dir, folder, name)
+
+    def other_widths(p):   # the same screen, state and mode exists on the other side, at another width
+        want = "after" if p["side"] == "before" else "before"
+        return sorted({q["vp"] for q in pairs if q["side"] in (want, "both") and (q["screen"], q["state"], q["mode"]) ==
+                       (p["screen"], p["state"], p["mode"]) and q["vp"] != p["vp"]})
+
+    rows, matching, one_side = [], [], 0
+    for p in pairs:
+        where = "%s · %s · %s" % (p["screen"], p["state"], p["vp"])
+        note = _cell(notes.pop(p["screen"], ""))
+        if p["side"] != "both":
+            one_side += 1
+            frame_only = p["side"] == "before"
+            amount = tr("onlyFrame" if frame_only else "onlyBuild")
+            ow = other_widths(p)
+            if ow:   # a frame at another width is another file name: say so instead of leaving two unrelated rows
+                amount += " · " + tr("otherWidthBuild" if frame_only else "otherWidthFrame", widths=", ".join(map(str, ow)))
+            rows.append("| %s | %s | %s | %s | — | %s | |" % (
+                _cell(where), "![](%s)" % rel(fdir, p["file"]) if frame_only else "—", "—" if frame_only else "![](%s)" % rel(adir, p["file"]),
+                _cell(amount), note))
+            continue
+        try:
+            res = diff(fdir / p["file"], adir / p["file"], ddir / p["file"], th, min_px, overlap=True)
+        except Exception as e:   # Pillow raises several types for a file it cannot read (a junk or cut PNG)
+            die("cannot compare %s: %s" % (p["file"], (str(e).splitlines() or [type(e).__name__])[0]))
+        if res["status"] == "skipped":
+            amount, height = tr("noPillow"), tr("noPillow")
+        else:
+            (fw, fh), (bw, bh) = res["sizes"]
+            height = tr("height", a=fh, b=bh, d="%+d px" % (bh - fh) if bh != fh else tr("sameHeight"))
+            amount = "%s %% (%d px)" % (res["pct"], res["px"])
+            if res.get("diff"):
+                amount += " · [diff](%s)" % rel(ddir, p["file"])
+            if res["status"] == "same" and bh == fh:
+                matching.append(where)
+                continue
+        rows.append("| %s | %s | %s | %s | %s | %s | |" % (_cell(where), "![](%s)" % rel(fdir, p["file"]), "![](%s)" % rel(adir, p["file"]),
+                                                          _cell(amount), _cell(height), note))
+    head = ["| %s | %s | %s | %s | %s | %s | %s |" % (tr("screen"), tr("frame"), tr("build"), tr("differing"), tr("heightHead"),
+                                                     tr("what"), tr("intended")),
+            "|---|---|---|---|---|---|---|"]
+    try:
+        ds = kitconf.version_label(cfg)
+    except (KeyError, TypeError):
+        ds = ""
+    widths = ", ".join(str(v) for v in sorted({p["vp"] for p in pairs}, reverse=True))
+    values = {"title": tr("figmaTitle", name=a.name), "meta": tr("figmaMeta", date=dt.date.today().isoformat(), ds=ds, widths=widths),
+              "compared_table": "\n".join(head + rows) if rows else tr("noDifference"),
+              "match_list": ", ".join(matching) if matching else tr("none")}
+    md_dir.mkdir(parents=True, exist_ok=True)
+    out = md_dir / "figma-vs-build.md"
+    out.write_text(render_template(FIGMA_TEMPLATE.read_text(encoding="utf-8"), values, tr).rstrip() + "\n", encoding="utf-8")
+    print("%d differing · %d matching · %d only on one side" % (len(rows) - one_side, len(matching), one_side))
+    print("Report: %s" % shown(cfg, out))
+
+
+def cmd_changes(cfg, a):
+    """before/after Markdown of one change: pair the shots, compare them with diff(), fill the template.
+    --left figma --right after is the figma-vs-build.md of changes_figma."""
+    pair = (getattr(a, "left", None) or "before", getattr(a, "right", None) or "after")
+    if pair == ("figma", "after"):
+        return changes_figma(cfg, a)
+    if pair != ("before", "after"):
+        die("--left %s --right %s: the pairs are before/after (before-after.md) and figma/after (figma-vs-build.md)" % pair)
+    md_dir, img_dir = change_dirs(cfg, a, a.name)
+    bdir, adir, ddir = img_dir / "before", img_dir / "after", img_dir / "diff"
+    for side, folder in (("before", bdir), ("after", adir)):
+        if not (folder.is_dir() and any(folder.glob("*.png"))):
+            die("no %s shots at %s (run snap --tag %s first)" % (side, shown(cfg, folder), side))
+    pairs = pair_shots(bdir, adir)
+    screens = sorted({p["screen"] for p in pairs})
+    notes = parse_notes(a.note, screens)
     tr = lambda key, **kw: t(cfg, "prototype." + key, **kw)
     plan_file = vdir(cfg, a.app) / "plan.json"   # plan.threshold / plan.minPixels count here as in run
     th, min_px = pixel_limits(cfg, a, json.loads(plan_file.read_text(encoding="utf-8")) if plan_file.is_file() else None)
     ddir.mkdir(parents=True, exist_ok=True)
     for old in ddir.glob("*.png"):
         old.unlink()
-    def rel(folder, name):
-        """Link target of an image, relative to the Markdown. A space or bracket needs <...> in Markdown; another drive on Windows
-        has no relative path, so a file:// link."""
-        try:
-            r = os.path.relpath(folder / name, md_dir).replace(os.sep, "/")
-        except ValueError:
-            return (folder / name).resolve().as_uri()
-        return "<%s>" % r if re.search(r"[\s()]", r) else r
+    rel = lambda folder, name: rel_link(md_dir, folder, name)
     rows, unchanged, new = [], [], 0
     for p in pairs:
         where = "%s · %s · %s" % (p["screen"], p["state"], p["vp"])
@@ -2173,6 +2355,87 @@ def selftest():
         except SystemExit:
             continue
         raise AssertionError("change_dirs accepted %r" % bad)
+    # snap --tag figma: frame PNGs imported under the name of a build shot (no browser)
+    def snap_fig(images, tag="figma", cfg_=None, name="n9", **extra):
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                cmd_snap(cfg_ or ccfg, argparse.Namespace(**dict(
+                    dict(app="a", name=name, tag=tag, image=images, artifacts=None, force=False, screens=None, viewports="1280,390", url=None),
+                    **extra)))
+            return 0, buf.getvalue()
+        except SystemExit as e:
+            return e.code, buf.getvalue()
+
+    fig = d / "docs/validation/a/changes/n9/figma"
+    code, out = snap_fig(None)
+    assert code == 1 and out.startswith("ERROR:") and "--image" in out and not fig.exists(), out
+    code, out = snap_fig(["S01=%s" % (d / "x.png")], tag="after")
+    assert code == 1 and out.startswith("ERROR:") and "--tag figma" in out and not fig.exists(), out
+    try:
+        from PIL import Image as FigImage
+    except ImportError:
+        FigImage = None
+        print("NOTE: Pillow is not installed: the figma snap cases that read images were skipped")
+    if FigImage:
+        fa, fb, fc = d / "f390.png", d / "f1280.png", d / "f390b.png"
+        FigImage.new("RGB", (390, 800), (10, 20, 30)).save(fa)
+        FigImage.new("RGB", (1280, 600), (10, 20, 30)).save(fb)
+        FigImage.new("RGB", (390, 900), (200, 20, 30)).save(fc)
+        dark = dict(ccfg, _ds={"theming": {"mode": {"attr": "data-mode", "values": ["dark", "light"]}}})
+        code, out = snap_fig(["S01=%s" % fa, "Home.2=%s" % fb])
+        assert code == 0 and len(out.strip().splitlines()) == 2, out
+        assert out.splitlines()[0] == "2 frame(s) → docs/validation/a/changes/n9/figma", out
+        assert out.splitlines()[1] == "Next: validation.py snap --tag after --viewports 390,1280, then changes --left figma --right after", out
+        assert sorted(f.name for f in fig.glob("*")) == ["home-2__default__1280__light.png", "s01__default__390__light.png"], list(fig.glob("*"))
+        # importing the same screen again replaces its file, nothing else changes
+        code, out = snap_fig(["S01=%s" % fc])
+        assert code == 0 and out.startswith("1 frame(s)"), out
+        assert FigImage.open(fig / "s01__default__390__light.png").size == (390, 900) and len(list(fig.glob("*"))) == 2
+        # the mode is the first DS mode of the config
+        code, out = snap_fig(["S01=%s" % fa], cfg_=dark, name="n8")
+        assert code == 0 and (d / "docs/validation/a/changes/n8/figma/s01__default__390__dark.png").is_file(), out
+        # --image pointing at the file already in figma/: nothing is copied, nothing fails
+        same = fig / "s01__default__390__light.png"
+        keep = same.read_bytes()
+        code, out = snap_fig(["S01=%s" % same])
+        assert code == 0 and out.startswith("1 frame(s)") and same.read_bytes() == keep and len(list(fig.glob("*"))) == 2, out
+        # a copy that fails is one ERROR line, not a traceback (here the target name is a folder)
+        (d / "docs/validation/a/changes/n12/figma/s01__default__390__light.png").mkdir(parents=True)
+        code, out = snap_fig(["S01=%s" % fa], name="n12")
+        assert code == 1 and out.startswith("ERROR:") and len(out.strip().splitlines()) == 1, out
+        # --tag figma has no screens, url or force: say so instead of ignoring them
+        for extra in ({"screens": "S01"}, {"url": "http://localhost:1"}, {"force": True}):
+            code, out = snap_fig(["S01=%s" % fa], **extra)
+            assert code == 1 and out == "ERROR: --screens, --url and --force do not go with --tag figma\n", (extra, out)
+        # the name is a shot name: pair_shots reads it
+        assert SHOT_FILE.match("s01__default__390__light.png").groups() == ("s01", "default", "390", "light")
+        # a failure writes nothing, even when an earlier --image was fine
+        before = sorted((f.name, f.stat().st_size) for f in fig.glob("*"))
+        (d / "fake.png").write_text("not a png at all")
+        FigImage.new("RGB", (30, 30)).save(d / "pic.jpg")
+        (d / "cut.png").write_bytes(fa.read_bytes()[:60])
+        for bad, why in (("S02=%s" % (d / "fake.png"), "PNG"), ("S02=%s" % (d / "nope.png"), "no such file"),
+                         ("S02=%s" % (d / "pic.jpg"), "PNG"), ("S02=%s" % (d / "cut.png"), "PNG"), ("S02", "<screen id>"),
+                         ("S 02=%s" % fa, "<screen id>"), ("S 2=%s" % fa, "<screen id>"), ("=%s" % fa, "<screen id>"),
+                         ("S02=%s" % d, "no such file")):
+            code, out = snap_fig(["S03=%s" % fa, bad])
+            assert code == 1 and out.startswith("ERROR:") and why in out and len(out.strip().splitlines()) == 1, (bad, out)
+            assert sorted((f.name, f.stat().st_size) for f in fig.glob("*")) == before and not (fig / "s03__default__390__light.png").exists(), bad
+        code, out = snap_fig(["S05=%s" % fa, "s05=%s" % fc], name="n7")
+        assert code == 1 and "twice" in out and not (d / "docs/validation/a/changes/n7").exists(), out
+    # Pillow missing: ERROR, nothing written
+    real_pil = {k: sys.modules.get(k) for k in ("PIL", "PIL.Image")}
+    sys.modules["PIL"] = sys.modules["PIL.Image"] = None
+    try:
+        code, out = snap_fig(["S01=%s" % (d / "x.png")], name="n6")
+    finally:
+        for k, v in real_pil.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+    assert code == 1 and out.startswith("ERROR:") and "Pillow" in out and not (d / "docs/validation/a/changes/n6").exists(), out
     # pair_shots, render_template, cmd_changes (before/after Markdown)
     bd, ad = d / "pairs/before", d / "pairs/after"
     bd.mkdir(parents=True)
@@ -2277,6 +2540,112 @@ def selftest():
             (d / "docs/validation/a/changes/n3" / side / "s01__default__1280__light.png").write_bytes(b"x")
         changes("n3")
         assert "n/a" in (d / "docs/validation/a/changes/n3/before-after.md").read_text(encoding="utf-8")
+    finally:
+        globals()["diff"] = real_diff
+    # changes --left figma --right after: figma-vs-build.md, diff-figma/, never before-after.md or diff/
+    def changes_fig(name, left="figma", right="after", notes=(), cfg_=None):
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                cmd_changes(cfg_ or ccfg2, argparse.Namespace(app="a", name=name, note=list(notes), threshold=None, min_pixels=None,
+                                                              artifacts=None, left=left, right=right))
+            return 0, buf.getvalue()
+        except SystemExit as e:
+            return e.code, buf.getvalue()
+
+    for k in ("figmaTitle", "figmaMeta", "noiseNote", "comparedTitle", "matchTitle", "frame", "build", "differing", "height",
+              "onlyFrame", "onlyBuild"):
+        assert "prototype." + k in en and "prototype." + k in vi, k
+    code, out = changes_fig("n1", "before", "figma")   # a pair that is not supported
+    assert code == 1 and out.startswith("ERROR:") and "figma/after" in out, out
+    code, out = changes_fig("n1", "figma", "before")
+    assert code == 1 and out.startswith("ERROR:"), out
+    code, out = changes_fig("nofig")   # no figma folder, no after folder
+    assert code == 1 and out.startswith("ERROR:") and "snap --tag figma" in out and not (d / "docs/validation/a/changes/nofig/figma-vs-build.md").exists(), out
+    (d / "docs/validation/a/changes/nofig2/figma").mkdir(parents=True)
+    (d / "docs/validation/a/changes/nofig2/figma/s01__default__1280__light.png").write_bytes(b"x")
+    code, out = changes_fig("nofig2")   # frames but no after shots
+    assert code == 1 and "snap --tag after" in out, out
+    if Image:
+        # overlap: a 100x100 and a 100x140 image compare over 100x100; without overlap the old size result stays
+        i1, i2 = d / "ov1.png", d / "ov2.png"
+        Image.new("RGB", (100, 100), (255, 255, 255)).save(i1)
+        im2 = Image.new("RGB", (100, 140), (255, 255, 255))
+        im2.paste((255, 0, 80), (0, 0, 40, 40))
+        im2.paste((0, 0, 0), (0, 100, 100, 140))   # below the shared rectangle: not counted
+        im2.save(i2)
+        r = diff(i1, i2, d / "ov.png", 0.5, 100, overlap=True)
+        assert r["sizes"] == [[100, 100], [100, 140]] and r["status"] == "changed" and r["px"] == 1600 and r["pct"] == 16.0 and "why" not in r, r
+        assert (d / "ov.png").is_file()
+        r = diff(i1, i2, d / "ov0.png", 0.5, 100)
+        assert r == {"status": "changed", "why": "size 100x100 → 100x140", "pct": None}, r
+        assert diff(i1, i1, d / "ov0.png", 0.5, 100) == {"status": "same", "pct": 0.0, "px": 0}
+        assert diff(i1, i1, d / "ov0.png", 0.5, 100, overlap=True)["sizes"] == [[100, 100], [100, 100]]
+        # one change with frames and after shots; before-after.md of the same change must not change
+        fbase = d / "docs/validation/a/changes/n5"
+        for side in ("before", "after", "figma"):
+            (fbase / side).mkdir(parents=True)
+        png(fbase / "before/s01__default__1280__light.png")
+        png(fbase / "after/s01__default__1280__light.png", block=True)
+        changes("n5")
+        ba = (fbase / "before-after.md").read_text(encoding="utf-8")
+        dshots = sorted(f.name for f in (fbase / "diff").glob("*"))
+        png(fbase / "figma/s01__default__1280__light.png", size=(100, 100))          # same size, a corner differs
+        png(fbase / "after/s01__default__1280__light.png", size=(100, 140), block=True)
+        png(fbase / "figma/s02__default__1280__light.png")                           # only in the frame (and the build is 390 wide)
+        png(fbase / "after/s02__default__390__light.png")
+        png(fbase / "figma/s03__default__1280__light.png")                           # only in the frame
+        png(fbase / "after/s04__default__1280__light.png")                           # only in the build
+        png(fbase / "figma/s05__default__1280__light.png")                           # same pixels, taller page
+        png(fbase / "after/s05__default__1280__light.png", size=(100, 130))
+        png(fbase / "figma/s06__default__1280__light.png")                           # identical
+        png(fbase / "after/s06__default__1280__light.png")
+        code, out = changes_fig("n5", notes=["S01=Corner badge missing"])
+        assert code == 0 and len(out.strip().splitlines()) == 2 and out.startswith("2 differing · 1 matching · 4 only on one side"), out
+        assert out.splitlines()[1] == "Report: docs/validation/a/changes/n5/figma-vs-build.md", out
+        fm = (fbase / "figma-vs-build.md").read_text(encoding="utf-8")
+        assert (fbase / "before-after.md").read_text(encoding="utf-8") == ba and sorted(f.name for f in (fbase / "diff").glob("*")) == dshots
+        assert (fbase / "diff-figma/s01__default__1280__light.png").is_file(), list((fbase / "diff-figma").glob("*"))
+        assert not (fbase / "diff-figma/s06__default__1280__light.png").exists()
+        row = [l for l in fm.splitlines() if l.startswith("| s01 · default · 1280")][0]
+        assert "![](figma/s01__default__1280__light.png)" in row and "![](after/s01__default__1280__light.png)" in row, row
+        assert "[diff](diff-figma/s01__default__1280__light.png)" in row and "+40 px" in row and "Corner badge missing" in row, row
+        assert "Height: frame 100 px · build 140 px (+40 px)" in row and "16.0 % (1600 px)" in row, row
+        assert "Text rendering differs between Figma and Chromium" in fm and "Differing pixels" in fm and "Figma frame" in fm, fm
+        r05 = [l for l in fm.splitlines() if l.startswith("| s05 ")]
+        assert r05 and "+30 px" in r05[0], fm   # a different height is never a silent "same"
+        assert "Only in the frame" in fm and "Only in the build" in fm and "s04" in fm, fm
+        r02 = [l for l in fm.splitlines() if l.startswith("| s02 · default · 1280")][0]
+        assert "Only in the frame" in r02 and "build has this screen at 390 px" in r02, r02
+        assert fm.split("## ")[-1].strip().endswith("s06 · default · 1280") and "s06__default" not in fm, fm
+        assert all((fbase / m).is_file() for m in re.findall(r"\]\(<?([^)>\s]+)>?\)", fm)), re.findall(r"\]\(<?([^)>\s]+)>?\)", fm)
+        assert "pass" not in fm.lower().replace("does not pass or fail", "") and "score" not in fm.lower(), fm
+        # an unknown note id stops
+        code, out = changes_fig("n5", notes=["S77=x"])
+        assert code == 1 and out.startswith("ERROR:"), out
+        # again: diff-figma/ is rebuilt, before-after.md untouched
+        changes_fig("n5")
+        assert (fbase / "before-after.md").read_text(encoding="utf-8") == ba
+        # the Vietnamese report fills every placeholder
+        code, out = changes_fig("n5", cfg_=dict(ccfg2, language="vi"))
+        assert code == 0 and "Khung Figma" in (fbase / "figma-vs-build.md").read_text(encoding="utf-8"), out
+        # a junk PNG next to a real shot: one ERROR line naming the file, no traceback
+        for side in ("figma", "after"):
+            (d / "docs/validation/a/changes/n11" / side).mkdir(parents=True)
+        png(d / "docs/validation/a/changes/n11/figma/s01__default__1280__light.png")
+        (d / "docs/validation/a/changes/n11/after/s01__default__1280__light.png").write_bytes(b"not a png")
+        code, out = changes_fig("n11")
+        assert code == 1 and out.startswith("ERROR: cannot compare s01__default__1280__light.png") and len(out.strip().splitlines()) == 1, out
+        assert not (d / "docs/validation/a/changes/n11/figma-vs-build.md").exists()
+    # Pillow missing: the report is written with n/a, never a crash
+    globals()["diff"] = lambda *a_, **k: {"status": "skipped", "why": "Pillow not installed"}
+    try:
+        for side in ("figma", "after"):
+            (d / "docs/validation/a/changes/n10" / side).mkdir(parents=True)
+            (d / "docs/validation/a/changes/n10" / side / "s01__default__1280__light.png").write_bytes(b"x")
+        code, out = changes_fig("n10")
+        fm = (d / "docs/validation/a/changes/n10/figma-vs-build.md").read_text(encoding="utf-8")
+        assert code == 0 and fm.count("n/a") >= 2 and out.startswith("1 differing · 0 matching · 0 only on one side"), (out, fm)
     finally:
         globals()["diff"] = real_diff
     # craft judging (pure functions on facts collected in the browser)
@@ -2456,7 +2825,8 @@ def main():
     p = sub.add_parser("snap", help="shots of the screens a change touches, before or after it (prototype step 3b)")
     p.add_argument("--app", required=True)
     p.add_argument("--name", required=True, help="name of the change, e.g. 2026-12-11-header-search (the folder under changes/)")
-    p.add_argument("--tag", required=True, choices=("before", "after"))
+    p.add_argument("--tag", required=True, choices=("before", "after", "figma"))
+    p.add_argument("--image", action="append", help="with --tag figma: a frame exported from Figma, S01=<frame.png> (repeatable)")
     p.add_argument("--screens", help="comma list of plan screen ids (default: every screen of the plan)")
     p.add_argument("--viewports", default="1280,390")
     p.add_argument("--url", help="entry URL (default: plan url, else the app entry)")
@@ -2464,6 +2834,9 @@ def main():
     p = sub.add_parser("changes", help="before/after Markdown of a change, from its snap shots")
     p.add_argument("--app", required=True)
     p.add_argument("--name", required=True, help="the --name given to snap")
+    p.add_argument("--left", choices=("before", "after", "figma"), default="before",
+                   help="left side: before (default) or figma (the frames imported by snap --tag figma)")
+    p.add_argument("--right", choices=("before", "after", "figma"), default="after", help="right side (default after)")
     p.add_argument("--note", action="append", help='what changed on one screen: S01="Search moved to the header" (repeatable)')
     p.add_argument("--threshold", type=float, help="percent of pixels (default plan, validate.threshold, 0.5)")
     p.add_argument("--min-pixels", type=int, help="changed pixels that count as a change (default 100)")

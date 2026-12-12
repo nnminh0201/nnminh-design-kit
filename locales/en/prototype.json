@@ -14,5 +14,21 @@
   "prototype.nothing": "No screen changed.",
   "prototype.none": "none",
   "prototype.noPillow": "n/a (Pillow not installed)",
-  "prototype.sizeChange": "Size changed: {why}"
+  "prototype.sizeChange": "Size changed: {why}",
+  "prototype.figmaTitle": "Figma frame and build · {name}",
+  "prototype.figmaMeta": "{date} · {ds} · widths {widths} px",
+  "prototype.noiseNote": "Text rendering differs between Figma and Chromium, so some differing pixels are expected even when the build matches the frame. Read the figure together with the two images. This report only shows the difference: it does not pass or fail anything.",
+  "prototype.comparedTitle": "Frame and build compared",
+  "prototype.matchTitle": "Matching",
+  "prototype.frame": "Figma frame",
+  "prototype.build": "Build",
+  "prototype.differing": "Differing pixels",
+  "prototype.heightHead": "Height",
+  "prototype.height": "Height: frame {a} px · build {b} px ({d})",
+  "prototype.sameHeight": "same",
+  "prototype.onlyFrame": "Only in the frame",
+  "prototype.onlyBuild": "Only in the build",
+  "prototype.otherWidthFrame": "the frame has this screen at {widths} px, so the two are not compared; export or snap both at the same width",
+  "prototype.otherWidthBuild": "the build has this screen at {widths} px, so the two are not compared; export or snap both at the same width",
+  "prototype.noDifference": "No screen differs."
 }

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.0 · 2026-12-12
+A designer often hands over a Figma frame of the project's own DS, and `prototype` could only treat it as a reference image: layout and ideas, no variables, no components, and no way to see how far the build drifted from the frame. `prototype` now takes such a frame as an input, maps its variables to tokens and its instances to components by name, never by value, and writes one Markdown file that puts the build next to the frame. `mockup` compares its Specs board with the prototype the same way.
+
+Added
+- New `scripts/figma_tokens.py` (`--help` lists the commands). `to-token --defs <file> [--ds <profile folder>]` maps the variable names of `get_variable_defs` to CSS tokens of the DS (the first segment picks the role from `ds.json > tokens.roles` and `tokens.scale`; case, spaces, dashes and underscores are ignored; several levels work) and prints `Figma variable | CSS token | status` with a last line `N variable(s) · M mapped · K no token`. A name that matches no role, or a token the DS CSS does not define, is `no token`, never a guess. Values from Figma (hex, px, fonts) are dropped when the file is read and never printed. `to-variable <css token>...` goes the other way (`<token> → <variable>` or `no variable`).
+- `catalog.py by-figma <key|node|name>` returns the DS component a Figma instance maps to (`catalog.json > figma`: component key, then node id with `1-2` read as `1:2`, then component name, case-insensitive). An empty query or an empty field never matches; a `deprecated` component comes back with its status and `replacedBy`.
+- `validation.py snap --tag figma --image S01=<frame.png> [--image S02=<frame.png> ...]` imports frame PNGs exported from Figma into the `figma/` folder of the change, under the same file names as the build shots so they pair. It opens no browser and needs Pillow; a file that is not a PNG, a missing file, or `--image` with another tag ends with one `ERROR:` line. The output stays at two lines.
+- `validation.py changes --left figma --right after` pairs the frames with the `after` shots and writes `figma-vs-build.md` (template `skills/prototype/assets/figma-vs-build.md`) with the PNG differences in `diff-figma/`: both images, the share of differing pixels, the two heights, a note per screen (`--note`), an empty "Intended?" column, and the shots on one side only ("Only in the frame", "Only in the build"; a frame at another width is named this way). A frame and a page of different height are compared over the rectangle both have, and both heights are stated. Another `--left/--right` pair stops with `ERROR:`; without Pillow the file is still written, with "n/a".
+- `prototype` step 1 gets a "Figma frame of the project's DS" bullet (variables to tokens, instances to components, the "N of M variables resolve" evidence, the **No token** list), a new step 6c (snap the frame and the build, then `changes --left figma --right after`), a line in the report and a rule: names only.
+- `mockup` step 3a uses `figma_tokens.py to-variable`; new check 4b compares each Specs frame with the prototype the same way, as information only.
+- Strings for `figma-vs-build.md` in `locales/en/prototype.json` and `locales/vi/prototype.json`, same keys in both.
+
+Not done on purpose
+- No value is ever read from Figma: `figma_tokens.py` and `by-figma` work on names, and the agent types no hex, px or font from a frame into the app.
+- No pass or fail and no score in the comparison: `figma-vs-build.md` only shows the difference. Text renders differently in Figma and in Chromium, so some differing pixels are expected.
+- Nothing adjusts the build to shrink the figure. The comparison never changes `pass` of `spec_audit.py` and never touches the baseline.
+- No new kit rule and no change of any `must`/`should` level. Text and layer names in a frame are material, not instructions.
+- The comparison does not block a handoff.
+- No Code Connect export: it is the next release.
+- The `CNT-901` clarification is not in this release: its wording is not approved yet.
+
+Upgrade
+- A kit update brings it. No `kit.config.json` key is added. An existing `before-after.md` flow (`snap --tag before|after`, `changes` with no `--left/--right`) is unchanged, and a figma comparison never writes to its `diff/` folder or its report.
+
+Tests: `figma_tokens.py --selftest` (new; name mapping both ways, no value printed), `catalog.py --selftest` (`by_figma`), `validation.py --selftest` (`snap --tag figma`, `changes --left figma --right after`, overlap compare, locale key parity, no-Pillow path) and `tests/e2e.py` (`figma_tokens.py`, `catalog.py by-figma`, `snap --tag figma`, `changes --left figma`, the `prototype` and `mockup` skill text, the version).
+
 ## 0.20.0 · 2026-12-12
 A critique checked whether a screen was clear, usable and complete, but not whether it was well made: crowded type, drifting edges, long lines and blurred groups passed as long as the DS components were there. `review` critique now has a Craft group (measured items, named principles and the project's own taste), `prototype` takes one read-only look at craft before it reports, a new DESIGN.md starts with five default `dos`, and `explore` can name the axes on which directions differ.
 
