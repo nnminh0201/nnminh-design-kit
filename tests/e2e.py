@@ -188,7 +188,12 @@ def prototype_craft_text_checks():
     sec = ps.split("## Step 6b", 1)[1].split("\n## ", 1)[0] if "## Step 6b" in ps else ""
     check(ps.index("## Step 6b") > ps.index("## Step 6.") and ps.index("## Step 6b") < ps.index("## Step 7") if "## Step 6b" in ps else False,
           "prototype SKILL.md: step 6b sits between step 6 and step 7")
-    check("prototype.craftPass" in sec and "false" in sec, "prototype SKILL.md: step 6b reads prototype.craftPass and handles false")
+    check("prototype.craftPass" in sec and re.search(r"`false`[^\n]*skip", sec) is not None, "prototype SKILL.md: step 6b reads prototype.craftPass and skips on false")
+    check("--dir <scratch folder>" in sec and "$V craft" in sec, "prototype SKILL.md: step 6b names --dir <scratch folder> for the no-plan craft run")
+    check("exits 1" in sec and "Can't tell" in sec and "never stop the run" in sec,
+          "prototype SKILL.md: step 6b handles a craft failure (Can't tell, tier B still done, run not stopped)")
+    check("new round" in sec and "does not loop" in sec, "prototype SKILL.md: step 6b is one pass, fixes in a new round, no loop")
+    check("never changes a `must` or `should` level" in sec, "prototype SKILL.md: step 6b never changes a must or should level")
     check("$V craft" in sec and "--screens" in sec, "prototype SKILL.md: step 6b runs $V craft on the screens of this wave")
     check("craft.md" in sec and "tier B" in sec and "slop" in sec, "prototype SKILL.md: step 6b reads tier B and the slop table of craft.md")
     check("edit nothing" in sec.lower() and "Unattended" in sec, "prototype SKILL.md: step 6b edits nothing and runs unattended")
