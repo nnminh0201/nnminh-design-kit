@@ -1118,6 +1118,7 @@ def main():
               " <h2 id=\"tight\" style=\"font-size:20px;margin:4px 0 24px\">Tight heading</h2>\n"
               " <div id=\"label\" style=\"font-size:12px\">A one-line label</div>\n"
               " <div id=\"ghost\" hidden style=\"font-size:99px\">Hidden</div>\n"
+              " <div id=\"fade\" style=\"opacity:0;font-size:77px\">Invisible</div>\n"
               " <div id=\"away\" style=\"position:absolute;left:-9999px;font-size:99px\">Off canvas</div>\n"
               " <div id=\"zero\" style=\"font-size:99px;width:0;height:0;overflow:hidden\">Zero</div>\n"
               "</section>\n"
@@ -1146,8 +1147,8 @@ def main():
                   "validation.py craft: the bad section fails CR-01..04 and CR-06, the clean one passes (Partly)", json.dumps(cjson)[:3000])
             views = cjson.get("views", [])
             regs = [r for v in views for r in v.get("regions", [])]
-            check(len(views) == 2 and regs and not any(99 in r.get("sizes", []) for r in regs),
-                  "validate.js --craft: hidden, off-canvas and zero-size elements add no font size", json.dumps(views)[:3000])
+            check(len(views) == 2 and regs and not any(99 in r.get("sizes", []) or 77 in r.get("sizes", []) for r in regs),
+                  "validate.js --craft: hidden, opacity:0, off-canvas and zero-size elements add no font size", json.dumps(views)[:3000])
             bad = [r for r in regs if "bad" in r.get("sel", "")]
             meas = [m["sel"] for r in bad for m in r.get("measures", [])]
             check(len(bad) == 2 and len(meas) == 2 and all("wide" in m for m in meas),
@@ -1181,6 +1182,9 @@ def main():
             even = "<div id=\"even\" class=\"card\"><div>Order 10483</div><div>One item</div><div>Total 12</div></div>"
             cent = ("<div id=\"cent\" class=\"card\"><div>Order 10484</div><div>Three items</div>"
                     "<div style=\"width:200px;margin:0 auto\">Centred block</div><div style=\"text-align:center\">Centred text</div></div>")
+            right = ("<div id=\"right\" class=\"card\"><div>Order 10485</div><div>Two items</div>"
+                     "<div style=\"width:200px;margin-left:auto\">Right-aligned block</div><div>Total 40</div></div>")
+            write(cf / "right.html", card % right)
             write(cf / "drift.html", card % drift)
             write(cf / "even.html", card % (even + cent))
             write(cdir / "plan.json", json.dumps({"url": base3 + "drift.html", "screens": [{"id": "S01", "route": ""}]}))
@@ -1198,6 +1202,25 @@ def main():
             check(r3["status"] == "Pass" and any("even" in s for s in cols) and len(ccols) == 1 and len(ccols[0]) == 3,
                   "validate.js --craft: an aligned padded card passes CR-03; a centred block in a padded card is no edge",
                   json.dumps(cjson)[:3000])
+            write(cdir / "plan.json", json.dumps({"url": base3 + "right.html", "screens": [{"id": "S01", "route": ""}]}))
+            out = run(CR, d)
+            cjson = json.loads(sorted(cdir.glob("craft/*/craft.json"))[-1].read_text())
+            r3 = [r for r in cjson["rows"] if r["code"] == "CR-03"][0]
+            rcols = [c["lefts"] for v in cjson["views"] for r in v["regions"] for c in r.get("columns", []) if "right" in c["sel"]]
+            check(r3["status"] == "Pass" and len(rcols) == 1 and len(rcols[0]) == 3,
+                  "validate.js --craft: a right-aligned fixed-width block in a padded card is no left edge (CR-03 Pass)", json.dumps(cjson)[:3000])
+            write(cdir / "plan.json", json.dumps({"url": base3 + "drift.html", "screens": [{"id": "S01", "route": ""}]}))
+            out = run(CR, d)
+            cjson = json.loads(sorted(cdir.glob("craft/*/craft.json"))[-1].read_text())
+            check([r for r in cjson["rows"] if r["code"] == "CR-03"][0]["status"] in ("Partly", "Missing"),
+                  "validate.js --craft: the 6 px drift card is still not Pass after the right-aligned rule", "")
+            # a failed browser run leaves no empty craft/ folder behind (only reports keep it)
+            cdir2 = d / "craftdir-fail"
+            write(cdir2 / "plan.json", json.dumps({"url": base3 + "even.html", "screens": [{"id": "S01", "route": ""}]}))
+            out = run([PY, S / "validate/scripts/validation.py", "craft", "--app", "acme-web", "--dir", cdir2, "--viewports", "1280",
+                       "--screens", "S99"], d, expect=1)
+            check("S99" in out and not (cdir2 / "craft").exists(),
+                  "validation.py craft: a failed browser run removes the empty craft/ folder", str(sorted(cdir2.rglob("*"))))
         finally:
             srv3.shutdown()
 

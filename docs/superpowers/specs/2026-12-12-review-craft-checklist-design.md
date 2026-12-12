@@ -1,6 +1,6 @@
 # Craft checklist for `review` and a craft pass in `prototype`
 
-Date: 2026-12-12 · Size: project (PR 1 of 3) · Status: waiting for approval · Branch: `feat/review-craft-checklist` · Version: 0.20.0
+Date: 2026-12-12 · Size: project (PR 1 of 3) · Status: approved 2026-12-12 (two decisions made during execution: the default `dos` are the locale keys `context.design.dos.1` to `.5`, not one `dosDefaults` key; the `explore` motion axis covers duration and easing tokens) · Branch: `feat/review-craft-checklist` · Version: 0.20.0
 
 ## Intent
 `review` critique scores experience with the heuristics rubric, and the rubric says it does not judge style. So nothing checks visual hierarchy, spacing rhythm, alignment, density or typography, and a screen can be built entirely from DS tokens and still read as flat, crowded or generic. The kit gets a **craft layer** that judges those things **inside the DS**: it measures what a browser can measure, names the principle behind what it cannot, and reads the project's own taste from DESIGN.md. It reports and proposes fixes made of DS components and tokens. It never proposes a colour, font, radius or value the DS does not have, and it never edits an app.

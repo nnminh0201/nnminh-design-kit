@@ -70,7 +70,7 @@ Scripts find `kit.config.json` by walking up from the current directory. `script
   },
   "sync": { "command": null, "check": null, "prepare": null, "post": null },
   "review": { "extraChecks": [] },
-  "prototype": { "post": null },
+  "prototype": { "post": null, "craftPass": true },
   "define": { "messageCalls": ["toast", "showToast", "alert", "confirm", "prompt", "notify", "snackbar", "showError", "showMessage", "setCustomValidity"], "storageCalls": [], "storagePrefix": null },
   "figma": { "imageSuffix": null, "adoptSuffixes": [] },
   "validate": { "touchTarget": { "default": 44, "desktop": 24 } },
@@ -162,7 +162,7 @@ Scripts find `kit.config.json` by walking up from the current directory. `script
 
 ## Project commands (extension points)
 
-A project that already has its own scripts for a step keeps them; the kit runs them and reports their output and exit code instead of doing the step itself. Every key is off by default, so the kit's own behaviour stays.
+A project that already has its own scripts for a step keeps them; the kit runs them and reports their output and exit code instead of doing the step itself. Every key is off by default, so the kit's own behaviour stays, except `prototype.craftPass`, which is on (`true`) until a project sets it to `false`.
 
 | Key | Replaces | Notes |
 |---|---|---|
@@ -306,6 +306,7 @@ A profile may live inside the project repository (recommended for a private DS) 
 | `docs/explorations/<slug>/` | Directions, comparison page, decision | `explore` | `paths.explorations` |
 | `apps/<app>/` | Prototypes | `kickoff`, `prototype` | `apps[].path` |
 | `docs/validation/<app>/` | Validation plan, runs, baseline screenshots | `validate` | `paths.validation` |
+| `docs/validation/<app>/craft/<date>/` | Craft measure: `craft.json` and `craft.md` (never a baseline) | `validate` (`validation.py craft`), run by `review` critique and `prototype` step 6b | `paths.validation` |
 | `docs/handover/` | Handoff packages | `handoff` | `handoff.dir` |
 | `docs/verify/<name>/` | Build-vs-design runs and accepted deviations | `verify` | `paths.verify` |
 

@@ -1,7 +1,7 @@
 # Craft checklist (visual craft inside the DS)
 
-Drawn from Butterick's *Practical Typography*, Laws of UX, WCAG 2.2 (W3C), the impeccable skill (`pbakaus/impeccable`, Apache-2.0, commit `66b4191`) and Wathan and Schoger, "7 Practical Tips for Cheating at Design"; ideas rewritten in kit words for prototypes built with a DS (short phrases may echo a source). Credit and licence check: [NOTICE](NOTICE).
-Attributions to Wathan and Schoger (CR-22, CR-23, CR-24, CR-27, CR-29) follow the principle names in the design spec and have not been checked against the article text.
+Drawn from Butterick's *Practical Typography*, Laws of UX, WCAG 2.2 (W3C), the impeccable skill (`pbakaus/impeccable`, Apache-2.0, commit `66b4191`) and Wathan and Schoger, "7 Practical Tips for Cheating at Design"; except where noted, ideas rewritten in kit words for prototypes built with a DS (short phrases may echo a source). Credit and licence check: [NOTICE](NOTICE).
+Attributions to Wathan and Schoger (CR-22, CR-23, CR-24, CR-27, CR-29) follow the principle names in the design spec and have not been checked against the article text. A human check should also confirm that each of these ideas comes from the free article and not from a paid book.
 Read it in the critique mode of `review` ([critique.md](critique.md), with [heuristics-rubric.md](heuristics-rubric.md)) and in the craft pass of `prototype`. The measure for tier A is `validation.py craft` of `validate`.
 Craft judges hierarchy, spacing, alignment, density and typography **inside the DS**: every fix is made of DS components and tokens. Craft never proposes a colour, font, radius, shadow or value the DS does not have, and it never edits the app. When the right fix needs a step the DS lacks, write that the DS has no such step and leave the decision to the DS owner.
 
@@ -19,20 +19,20 @@ Craft judges hierarchy, spacing, alignment, density and typography **inside the 
 | CR-04 | Measure of reading text (characters per line) | yes | `measure.min`, `measure.max` (default 45 and 90) |
 | CR-05 | Space inside a group against space between groups | yes | `groupGapRatio` (default 1.5) |
 | CR-06 | Space above a heading against space below it | yes | `headingGapRatio` (default 1.0) |
-| CR-07 | Rendered font size, space and radius sit on the DS scale | yes | scale from `tokens.roles.fontSize / spacing / radius` |
+| CR-07 | Rendered font size, space and radius sit on the DS scale | yes | scale from `tokens.roles.fontSize`, `tokens.scale.spacing` (first, then `tokens.roles.spacing`) and `tokens.roles.radius` |
 | CR-08 | Contrast | read, not measured | result of `validate` (axe) and `A11Y-903` |
 | CR-09 | Touch targets | read, not measured | result of `validate` and `A11Y-902` |
 
 How to read the script report:
 - A measured row becomes a status in `validation.py` (`_craft_row`): Pass when every check passes, Partly when some fail, Missing when all fail, N/A when there is nothing to measure.
-- A region is a landmark, `section`, `dialog`, a DS card root or a direct child of the content root (`ds.json > craft.regions` replaces that list). Hidden, zero-size and off-canvas elements add nothing.
+- A region is a landmark, `section`, `dialog`, a DS card root or a direct child of the content root (`ds.json > craft.regions` replaces that list). Hidden, `opacity: 0`, zero-size and off-canvas elements add nothing, and a narrower block right-aligned in its parent's content box (`margin-left: auto`, not a written margin) is not a CR-03 left edge.
 - A row with nothing to check is **N/A**, never Pass (a region with no text). An empty view gives N/A on CR-01 to CR-06 and Can't tell on CR-07 (nothing rendered to compare with the scale). Without a browser, every tier A row is **Can't tell**.
 - CR-04 counts only text blocks of two lines or more; a label, a button or a one-line text is no measure. The 45 to 90 range follows Butterick ("Typography in ten minutes"); Impeccable's floor asks for a tighter body measure, so a DS can set its own in `ds.json > craft.measure`.
-- CR-05 compares the median gap inside a group with the median gap between groups (Law of Proximity, see CR-20).
+- CR-05 compares the median gap inside a group with the median gap between groups (Law of Proximity, see CR-20). When every gap is 0 (blocks glued together) CR-05 passes, so glued blocks are a visual check.
 - CR-06 follows the Impeccable craft floor (`craft-floor.md`): a heading sits closer to the text it introduces than to the text before it, so it belongs to what follows. A heading with no previous sibling gives no CR-06 fact.
 - On a flat page where `<main>` holds `h1` and `p` directly, each element becomes its own region, so CR-01 and CR-02 cannot fail there: they are N/A or Pass, never a fail. Judge the type steps of such a page by eye under CR-23.
 - The Where and Worst text of the script report is English, whatever the project language; quote it as it is.
-- CR-07 sees values set at run time, which the static scan cannot see. The script writes **Deviates from the DS** for it: that is a DS deviation, not a craft failure. Offer the audit mode; the fix is the audit's token mapping. A kind whose role is missing in `tokens.roles` is Can't tell, with the role named.
+- CR-07 sees values set at run time, which the static scan cannot see. The script writes **Deviates from the DS** for it: that is a DS deviation, not a craft failure. Offer the audit mode; the fix is the audit's token mapping. A kind whose role is missing in `tokens.roles` (spacing: `tokens.scale.spacing` first, then `tokens.roles.spacing`) is Can't tell, with the role named. CR-07 also sees the values inside DS components (a component's own padding or radius), so a DS with an off-scale internal value deviates on every page; that is a DS deviation to audit, not a craft problem.
 - CR-08 and CR-09 are not measured again: copy the status from the `validate` report (WCAG 2.2 SC 1.4.3 Contrast (Minimum), SC 2.5.8 Target Size (Minimum); kit rules `A11Y-903`, `A11Y-902`). Their findings keep the severity `validate` gives them. No `validate` report → Can't tell, and say which run would show it.
 
 ## Tier B. Named principles
@@ -49,22 +49,22 @@ Judge these by eye on the rendered screen, one status each. Each item names its 
 - **Source:** Laws of UX, Law of Common Region; Impeccable, craft floor (a card nested in a card).
 - **How to check:** each group has one boundary: one container, or clear whitespace. Look for a container whose only child is another container.
 - **Fail signs:** a card inside a card; a bordered box inside a bordered panel with nothing between; several surface colours stacked on one group.
-- **Fix with DS components:** keep the outer DS container (`acme-card`, a panel) and turn the inner one into a plain group with a DS space token or the DS divider.
+- **Fix with DS components:** keep the outer DS container (`acme-card`, a panel) and turn the inner one into a plain group with a DS space token or, where the DS has one, the DS divider.
 
 ### CR-22 One focal point per region
-- **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design" (hierarchy); Impeccable, critique rubric (one primary element, a few secondary, the rest quiet).
+- **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design" (hierarchy); Impeccable, critique rubric (one primary element, a few secondary, the rest quiet). (attribution unchecked)
 - **How to check:** squint test: in each region, can you point at the one thing that leads in under a second?
 - **Fail signs:** a row of identical blocks with nothing leading; two elements of the same size and weight competing for first look; a page built only from identical cards, each with an icon, a title and a line of text.
 - **Fix with DS components:** give the lead element the DS heading or display type role and the others the body or caption role; use the DS emphasis variant of the component (a featured card variant) only where the DS has one.
 
 ### CR-23 Visual hierarchy
-- **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design"; Impeccable, hierarchy (typeset: heading, body, label and metadata roles tell apart at a glance).
+- **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design"; Impeccable, hierarchy (typeset: heading, body, label and metadata roles tell apart at a glance). (attribution unchecked)
 - **How to check:** order the elements by importance, then by how loud they look (size, weight, colour). The two orders match. Adjacent roles are not so close that they read as one.
 - **Fail signs:** everything at one weight; a label louder than the value it names; a small eyebrow or kicker above every heading; two text roles one step apart doing different jobs.
 - **Fix with DS components:** the DS type roles (`--acme-font-size-*`, `--acme-font-weight-*`) and text colour tokens in their documented order; drop a decorative label rather than add a new size.
 
 ### CR-24 Spacing rhythm
-- **Source:** Impeccable, spatial (`layout.md`: a documented spacing scale, gaps that vary on purpose); Wathan and Schoger, "7 Practical Tips for Cheating at Design".
+- **Source:** Impeccable, spatial (`layout.md`: a documented spacing scale, gaps that vary on purpose); Wathan and Schoger, "7 Practical Tips for Cheating at Design". (attribution unchecked)
 - **How to check:** list the gaps you see. They come from few repeated steps of the DS space scale, with clear small and large steps.
 - **Fail signs:** the same gap everywhere, so nothing groups or separates; many near-equal gaps (12, 14, 16) that look like one step; gaps CR-07 reports off the scale.
 - **Fix with DS components:** two or three DS space tokens used by role (inside a group, between groups, between sections); DS layout components with built-in gaps.
@@ -79,10 +79,10 @@ Judge these by eye on the rendered screen, one status each. Each item names its 
 - **Source:** Laws of UX, Hick's Law. Scored once: with H8 and the cognitive-load list of [heuristics-rubric.md](heuristics-rubric.md); write the finding there and put the H code in the note of this row.
 - **How to check:** count the choices visible at one decision point (buttons, links, filters, menu items at the same level).
 - **Fail signs:** eight or more equal choices at once; a recommended option not marked; every option of an advanced flow shown to a first-time user.
-- **Fix with DS components:** group the rest in the DS menu or overflow component; reveal steps with the DS stepper, tabs or disclosure; mark the recommended choice with the DS primary variant.
+- **Fix with DS components:** group the rest in the DS menu or overflow component, where the DS has one; reveal steps with the DS stepper, tabs or disclosure; mark the recommended choice with the DS primary variant.
 
 ### CR-27 Button weight
-- **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design" (hierarchy of actions); Impeccable, critique rubric (one primary action, one or two secondary, the rest in a menu).
+- **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design" (hierarchy of actions); Impeccable, critique rubric (one primary action, one or two secondary, the rest in a menu). (attribution unchecked)
 - **How to check:** in each region or dialog, find the primary action. There is one, it looks the strongest, and the other actions are visibly quieter.
 - **Fail signs:** equal-looking buttons side by side; two primary buttons in one region; a destructive action as loud as the main one.
 - **Fix with DS components:** the DS button variants in order: primary for the one main action, secondary or outline for the next, ghost or link for the rest, the DS danger variant for a destructive one.
@@ -94,10 +94,10 @@ Judge these by eye on the rendered screen, one status each. Each item names its 
 - **Fix with DS components:** the one DS component for each role (`acme-badge`, `acme-link`, `acme-card`) with its documented variants.
 
 ### CR-29 De-emphasise with a quieter token
-- **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design".
+- **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design". (attribution unchecked)
 - **How to check:** secondary text (meta lines, help text, captions) is quieter through colour or weight from the DS, not only through a smaller size.
 - **Fail signs:** a tiny font for every secondary line; small text that is hard to read while still competing in colour; a size below the DS caption role.
-- **Fix with DS components:** the DS secondary or muted text colour token and the DS caption role; keep the size on the scale.
+- **Fix with DS components:** where the DS has one, the secondary or muted text colour token, and the DS caption role; keep the size on the scale.
 
 ### CR-30 Text blocks
 - **Source:** Butterick, *Practical Typography* ("Typography in ten minutes", "Summary of key rules": line length, line spacing, centred text used sparingly, all caps only for short text); Impeccable, typeset.
@@ -123,7 +123,8 @@ Tier C has no CR codes: it reads DESIGN.md (`paths.design`) as craft.
 - **`dos`:** each item keeps the `DM-n` code [critique.md](critique.md) gives it, with a status like any other item. Read it as a craft item: what it asks for, where on the screen it shows.
 - **`references`:** a reference screen of the same type is the composition comparison: lead element, grouping, density. Name the difference in DS terms, not as taste.
 - An item still marked `(observed: …)` is unconfirmed: Nice to have at most, and the note says it is unconfirmed.
-- When a `DM-n` item says the same as a CR item, write the finding once under the CR code and cite the `DM` code in it.
+- When a `DM-n` item says the same as a CR item, write the finding once under the CR code and cite the `DM` code in it. The merged finding takes the CR severity; the `(observed: …)` mark is only noted in it.
+- The five kit-default `dos` (written by `design.py init`) take `DM-1` to `DM-5`, so a project's own `dos` start at `DM-6` unless the defaults are deleted.
 - DESIGN.md gives intent only: the DS and the rules in force still win. No DESIGN.md → tier C is skipped; say so once.
 
 ## AI slop signs

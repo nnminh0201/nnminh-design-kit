@@ -21,8 +21,7 @@
 - Sources only: Butterick, Laws of UX, WCAG 2.2, Impeccable (Apache-2.0, commit `66b4191885c0b9bbda07247e85fc13d55e624470`), Wathan and Schoger. Rewrite in kit words, name the principle and the source, no quote longer than one short sentence. No paid-book PDFs, no vendored or enabled outside skills.
 - Text a script writes into a generated document goes through `t(cfg, "<skill>.<key>")` with the same keys in `locales/en/<skill>.json` and `locales/vi/<skill>.json`. Skill and reference files are English only.
 - Examples use the placeholder DS `acme` and app `acme-web`. No Figma keys, company names or internal URLs.
-- Every commit message ends with these two lines (blank line before them):
-  `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` and `Claude-Session: https://claude.ai/code/session_019B6jcem8XLXKgZuY7ePiya`. Commit by path: `git add -- <paths> && git commit -m "…" -- <paths>`.
+- End each commit message with the two trailer lines the session was given (blank line before them). Commit by path: `git add -- <paths> && git commit -m "…" -- <paths>`.
 
 ## Review Focus
 - A view with no visible region or no text (empty page, only hidden content): every tier A row is `N/A`, never `Pass`. Task 2 (selftest) and Task 3 (e2e).

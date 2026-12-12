@@ -109,7 +109,9 @@ Every command takes --dir <folder>: plan, runs and baseline there instead of <pa
       text that wraps, gaps, space around headings, rendered values and the DS scale of tokens.roles), and this script
       judges them against ds.json > craft (kit defaults for the keys it does not declare: "default" in the report).
       Writes <paths.validation>/<app>/craft/<YYYY-MM-DD>/craft.json and craft.md; prints three lines at most. --json:
-      judge the facts of an earlier validate.js --craft run, no browser. Never writes a baseline or a screenshot.
+      judge the facts of an earlier validate.js --craft run, no browser; the report meta (viewports, mode label) then
+      shows this run's --viewports default and first DS mode, not those of the earlier run. Never writes a baseline or a
+      screenshot.
   validation.py report --app <id> [--run <run folder>] [--waivers <file>] [--compare <run|report.json|none>]
       Rebuild report.md from a run's results.json (for example after changing the threshold).
 
@@ -1838,6 +1840,10 @@ def cmd_craft(cfg, a):
         except (OSError, ValueError):
             res = None
         shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            tmp.parent.rmdir()   # a craft/ folder this run made and left empty (rmdir refuses one that holds reports)
+        except OSError:
+            pass
         if res is None:
             errs = [x for x in p.stdout.splitlines() if x.startswith("ERROR:")]
             if errs:   # validate.js said why (an id not in the plan, a server that does not answer): its ERROR line is enough
@@ -2466,7 +2472,8 @@ def main():
     p.add_argument("--screens", help="comma list of plan screen ids (default: every screen of the plan)")
     p.add_argument("--viewports", default="1280,390")
     p.add_argument("--url", help="entry URL (default: plan url, else the app entry)")
-    p.add_argument("--json", help="judge the facts in this results.json of validate.js --craft instead of opening the browser")
+    p.add_argument("--json", help="judge the facts in this results.json of validate.js --craft instead of opening the browser "
+                   "(the report meta shows the default viewports and mode labels, not those of the earlier run)")
     p = sub.add_parser("report", help="rebuild the report of a run")
     p.add_argument("--app", required=True); p.add_argument("--run"); p.add_argument("--threshold", type=float)
     p.add_argument("--min-pixels", type=int)

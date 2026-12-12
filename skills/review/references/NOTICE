@@ -1,6 +1,6 @@
 Third-party sources of craft.md (skills/review/references)
 
-craft.md rewrites ideas from the sources below in the kit's own words. It names
+Except where noted, craft.md rewrites ideas from the sources below in the kit's own words. It names
 the principle and the source for each item and quotes no more than one short
 sentence. Short phrases may echo a source (a principle name, a common term). No
 passage, image or file of these sources is copied into the kit, and no outside
@@ -8,7 +8,8 @@ skill is vendored or enabled. Impeccable material is Apache-2.0 and credited bel
 
 Attributions to Wathan and Schoger (CR-22, CR-23, CR-24, CR-27, CR-29) follow the
 principle names in the design spec and have not been checked against the article
-text.
+text. A human check should also confirm that each of these ideas comes from the
+free article and not from a paid book.
 
 | Source | Use | Licence check |
 |---|---|---|
@@ -16,7 +17,7 @@ text.
 | Laws of UX | CR-20, CR-21, CR-26, CR-28, reader note | Principle names and paraphrase only (Law of Proximity, Law of Common Region, Hick's Law, Law of Similarity, Aesthetic-Usability Effect) |
 | WCAG 2.2 (W3C) | CR-08, CR-09, CR-31 | Criterion numbers and names only (SC 1.4.3 Contrast (Minimum), SC 2.5.8 Target Size (Minimum), SC 1.1.1 Non-text Content) |
 | Impeccable (pbakaus/impeccable, Apache-2.0) | CR-06 note, CR-20 to CR-25, CR-27, CR-30 to CR-32, AI slop signs | See below |
-| Wathan and Schoger, "7 Practical Tips for Cheating at Design" | CR-22, CR-23, CR-24, CR-27, CR-29 | Free article, not read for this work: principle names only, see the note above |
+| Wathan and Schoger, "7 Practical Tips for Cheating at Design" | CR-22, CR-23, CR-24, CR-27, CR-29 | Free article, not read for this work: principle names only, attribution unchecked, see the note above |
 
 Impeccable
   Repository: https://github.com/pbakaus/impeccable

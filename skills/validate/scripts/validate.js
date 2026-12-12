@@ -23,7 +23,8 @@
 // of blocks stacked in one parent, characters per line of text blocks that wrap onto two or more lines, gaps between the
 // region's blocks and inside them, space above and below each heading. rendered: font sizes, spacings and radii in px;
 // scale: the custom properties on :root with each --craft-roles prefix, resolved to px. Hidden (hidden, display:none,
-// visibility:hidden), zero-size and off-canvas elements add nothing.
+// visibility:hidden, opacity:0), zero-size and off-canvas elements add nothing; a block aligned to the right edge of its
+// parent's content box (auto margin-left, no written one) is no left edge.
 // --parity: no axe or focus check; every view also records a snapshot (visible text lines, interactive elements by
 // role and name, aria states, the tag and classes of the elements of the content root by role, name and order) and
 // every flow its URL after each step (relative to the entry folder, path only) and
@@ -426,10 +427,12 @@ async function craftFacts(page, roles, regions) {
     const r1 = v => Math.round(v * 100) / 100;
     const docW = Math.max(document.documentElement.scrollWidth, window.innerWidth);
     const docH = Math.max(document.documentElement.scrollHeight, window.innerHeight);
-    // shown: not display:none / hidden (no box), not visibility:hidden, not zero-size (1 px or less), not off the canvas
+    // shown: not display:none / hidden (no box), not visibility:hidden, not opacity:0 (itself or an ancestor), not zero-size
+    // (1 px or less), not off the canvas
     const shown = el => {
       const s = getComputedStyle(el);
       if (s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse') return false;
+      for (let n = el; n && n.nodeType === 1; n = n.parentElement) if (parseFloat(getComputedStyle(n).opacity) === 0) return false;
       const b = el.getBoundingClientRect();
       if (b.width <= 1 || b.height <= 1) return false;
       const x = b.left + window.scrollX, y = b.top + window.scrollY;
@@ -519,14 +522,19 @@ async function craftFacts(page, roles, regions) {
         }
         for (const p of ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius'])
           if (/px/.test(s[p]) && !/%/.test(s[p])) keep('radius', parseFloat(s[p]) || 0, el);
-        // left edges of the blocks stacked in this parent; a block centred in the parent is not an edge. Centred means
-        // centred in the content box (inside border and padding): in a padded card a full-width child is an edge too
+        // left edges of the blocks stacked in this parent; a block centred in the parent is not an edge, nor is a narrower
+        // block whose right edge is the content box's right edge (right-aligned). Centred means centred in the content
+        // box (inside border and padding): in a padded card a full-width child is an edge too
         const kids = stacked(el);
         if (kids.length >= 2) {
           const pb = el.getBoundingClientRect();
           const cl = pb.left + el.clientLeft + (parseFloat(s.paddingLeft) || 0);
           const cw = el.clientWidth - (parseFloat(s.paddingLeft) || 0) - (parseFloat(s.paddingRight) || 0), mid = cl + cw / 2;
-          const lefts = kids.filter(x => Math.abs(x.b.left + x.b.width / 2 - mid) > 1 || Math.abs(x.b.width - cw) < 1).map(x => r1(x.b.left - pb.left));
+          // right-aligned: the right edge is the content box's, and no margin-left was written (auto, or none: a flex end);
+          // a written margin-left that pushes a block in (margin-left:6px) is the drift this row looks for
+          const atRight = x => Math.abs(x.b.right - (cl + cw)) <= 1 && (isAuto(x.k, 'margin-left') || !(parseFloat(getComputedStyle(x.k).marginLeft) > 0));
+          const edge = x => Math.abs(x.b.width - cw) < 1 || (Math.abs(x.b.left + x.b.width / 2 - mid) > 1 && !atRight(x));
+          const lefts = kids.filter(edge).map(x => r1(x.b.left - pb.left));
           if (lefts.length >= 2) f.columns.push({ sel: label(el), lefts });
         }
         // headings: space above (to the block before) and below (to the block after), both shown siblings in the flow

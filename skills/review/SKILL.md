@@ -187,7 +187,7 @@ Read `references/remediation.md` and follow it. In short:
 ## Rules
 
 - Read and propose only. Never edit the app, the registry or the DS in this skill; never open a fix PR.
-- State the mode in the first line; critique follows `references/critique.md` (it always loads `references/craft.md`; craft findings are Should fix at most, no overall score), audit steps 1–8.
+- State the mode in the first line; critique follows `references/critique.md` (it always loads `references/craft.md`; craft findings are Should fix at most, except CR-08 and CR-09 which keep the `validate` severity; no overall score; `validation.py craft` writes its report under `<paths.validation>/<app>/craft/<date>/` in the project), audit steps 1–8.
 - Write as `references/writing.md` says: plain words, a visible element or `file:line` for every point, strengths named, no score that replaces findings.
 - Options change CSS values only; never DOM, classes used by scripts, text, flow or behaviour.
 - Never force a DS control when the home-made UI matches Figma; never invent a token for a value the DS lacks.
