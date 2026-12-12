@@ -160,6 +160,27 @@ def craft_text_checks():
     check(not miss, "review NOTICE: the Impeccable commit and every craft source", str(miss))
 
 
+def critique_craft_text_checks():
+    """Text checks of the critique wiring of craft.md (critique.md, heuristics-rubric.md, review/SKILL.md; no browser)."""
+    rd = S / "review"
+    crit = (rd / "references/critique.md").read_text(encoding="utf-8")
+    rub = (rd / "references/heuristics-rubric.md").read_text(encoding="utf-8")
+    skill = (rd / "SKILL.md").read_text(encoding="utf-8")
+    check("craft.md" in crit and "validation.py craft" in crit, "critique.md: loads craft.md and runs validation.py craft")
+    check("Should fix" in crit and re.search(r"Should fix[^\n]*\bat most\b|\bat most\b[^\n]*Should fix|capped[^\n]*Should fix", crit),
+          "critique.md: craft findings are capped at Should fix")
+    check(re.search(r"\*\*Craft\*\*[^\n]*`Code \| Item \| Status \| Note`", crit), "critique.md: the Craft table Code | Item | Status | Note")
+    check("Can't tell" in crit.split("## 3.")[1].split("## 4.")[0] and "craft" in crit.split("## 3.")[1].split("## 4.")[0].lower(),
+          "critique.md: step 3 says tier A is Can't tell without a browser")
+    check("craft.md" in rub, "heuristics-rubric.md names craft.md")
+    check("visual craft" in frontmatter(rd / "SKILL.md").get("description", ""), "review/SKILL.md: description mentions visual craft")
+    check(frontmatter(rd / "SKILL.md").get("description", "").rstrip('"').endswith("Also use for the same request in any language."),
+          "review/SKILL.md: description keeps its ending")
+    bad = [n for n, t in (("critique.md", crit), ("heuristics-rubric.md", rub), ("SKILL.md", skill))
+           for pat in ("Craft score", "% of items") if pat in t]
+    check(not bad, "review critique files: no Craft score and no percentage of items", str(bad))
+
+
 def main():
     keep, browser = "--keep" in sys.argv, "--no-browser" not in sys.argv
     launches = None
@@ -194,6 +215,7 @@ def main():
               "skills/mockup/SKILL.md", "skills/document/SKILL.md", "skills/sync/SKILL.md", "skills/review/SKILL.md"):
         check("DESIGN.md" in (KIT / f).read_text(encoding="utf-8"), "%s mentions DESIGN.md" % f)
     craft_text_checks()
+    critique_craft_text_checks()
 
     d = Path(tempfile.mkdtemp(prefix="kit-e2e-"))
     print("project:", d)
