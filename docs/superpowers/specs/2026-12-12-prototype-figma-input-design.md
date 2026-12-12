@@ -1,6 +1,6 @@
 # Build from a Figma frame of the project's DS, and compare the build with it
 
-Date: 2026-12-12 · Size: project (PR 2 of 3) · Status: waiting for approval · Branch: `feat/prototype-figma-input` · Version: 0.21.0
+Date: 2026-12-12 · Size: project (PR 2 of 3) · Status: approved 2026-12-12 (defaults of "Calls I made"; the CNT-901 wording in item 2 is still waiting for approval) · Branch: `feat/prototype-figma-input` · Version: 0.21.0
 
 ## Intent
 `prototype` takes a written request, a plan wave, an exploration or a reference image. `designSource` is only a free note. When the design lives in a Figma frame of the project's own DS, an agent has to guess how that frame maps to tokens and components, and nothing compares the result with the frame. Two things are added: a Figma frame becomes an input with a fixed mapping by name (never by value), and the build is put next to the frame in a report of pixel differences. `mockup` (code to Figma) gets the same comparison in the other direction.
