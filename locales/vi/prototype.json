@@ -30,5 +30,5 @@
   "prototype.onlyBuild": "Chỉ có ở bản dựng",
   "prototype.otherWidthFrame": "Khung có màn hình này ở độ rộng {widths} px nên hai ảnh không được so với nhau; hãy xuất khung và chụp bản dựng cùng một độ rộng",
   "prototype.otherWidthBuild": "Bản dựng có màn hình này ở độ rộng {widths} px nên hai ảnh không được so với nhau; hãy xuất khung và chụp bản dựng cùng một độ rộng",
-  "prototype.noDifference": "Không có màn hình nào khác."
+  "prototype.noDifference": "Không có màn hình nào khác biệt."
 }

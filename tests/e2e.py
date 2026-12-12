@@ -208,8 +208,9 @@ def main():
                                 "## Step 6c", "--left figma --right after", "figma-vs-build.md", "names only"))
           and ps.find("## Step 6.") < ps.find("## Step 6c") < ps.find("## Step 7."),
           "prototype SKILL.md: Figma frame input (step 1), step 6c between 6 and 7, report, names-only rule")
-    check("figma_tokens.py to-variable" in ms and "4b" in ms and "--left figma" in ms and "does not change `pass`" in ms,
-          "mockup SKILL.md: to-variable in 3a, check 4b with --left figma, the comparison does not change pass")
+    check("figma_tokens.py to-variable" in ms and "4b" in ms and "--tag figma" in ms and "-specs" in ms and "--left figma" in ms
+          and "does not change `pass`" in ms and "validation plan" in ms,
+          "mockup SKILL.md: to-variable in 3a, check 4b with --tag figma, -specs, --left figma, the comparison does not change pass")
     check(not re.search(r"figma\.com/(design|file|make|board)/[A-Za-z0-9]{12,}", ps + ms),
           "prototype and mockup SKILL.md hold no Figma file key")
     check("every state of the listed screens" in ps and "own `viewports`" in ps and "every state of the listed screens" in vs,

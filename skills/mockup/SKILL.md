@@ -1,6 +1,6 @@
 ---
 name: mockup
-description: "Figma handoff for one work item, built from a handoff package or from the prototype code: one page per work item with a Wireflow board (screenshots joined along the flows, via `wireflow`) and a Specs board where every screen is rebuilt as editable layers with auto layout, DS library components and DS variables. A mandatory automatic check must pass: same screens as the wireflow, no frame without auto layout, no raw colour, text, spacing or radius. Use when the user says 'rebuild the screens in Figma', 'Figma specs', 'Figma handoff', 'draw the prototype in Figma with our components'. Only the flow board: use `wireflow`. A zip package: use `handoff`. Also use for the same request in any language."
+description: "Figma handoff for one work item, built from a handoff package or from the prototype code: one page per work item with a Wireflow board (screenshots joined along the flows, via `wireflow`) and a Specs board where every screen is rebuilt as editable layers with auto layout, DS library components and DS variables. A mandatory automatic check must pass: same screens as the wireflow, no frame without auto layout, no raw colour, text, spacing or radius; then it compares the Specs board with the prototype in figma-vs-build.md (informational only, not part of the check). Use when the user says 'rebuild the screens in Figma', 'Figma specs', 'Figma handoff', 'draw the prototype in Figma with our components'. Only the flow board: use `wireflow`. A zip package: use `handoff`. Also use for the same request in any language."
 ---
 
 # Figma handoff: Wireflow + Specs
@@ -84,9 +84,9 @@ Frame `Specs` to the right of the Wireflow board, 200px apart: horizontal auto l
 
 ### 4b. Compare with the prototype (after step 4 returns `pass: true`; informational)
 Reports; never blocks, and the comparison does not change `pass` of `spec_audit.py`. Never edit the Specs board or the prototype to shrink the figure.
-1. `get_screenshot` of each Specs frame at 1:1 (`maxDimension` = the frame's longer edge); download the images into the scratchpad. The shell cannot reach the screenshot host: ask the user to export the frames as PNG and give you the paths.
-2. Change name `<date>-<work item>-specs`. `python3 <kit>/skills/validate/scripts/validation.py snap --app <id> --name <change> --tag figma --image S01=<png> [--image S02=<png> …]` imports the frames; then `snap --tag after --screens <ids> --viewports <capture width>` shoots the prototype.
-3. `python3 <kit>/skills/validate/scripts/validation.py changes --app <id> --name <change> --left figma --right after` writes `figma-vs-build.md`.
+1. `get_screenshot` of each Specs frame at 1:1 (`maxDimension` = the frame's longer edge); download the images into the scratchpad. If the shell cannot reach the screenshot host, ask the user to export the frames as PNG and give you the paths.
+2. Change name `<date>-<work item>-specs`. With `V=<kit>/skills/validate/scripts/validation.py`: `python3 $V snap --app <id> --name <change> --tag figma --image S01=<png> [--image S02=<png> …]` imports the frames; then `python3 $V snap --app <id> --name <change> --tag after --screens <ids> --viewports <capture width>` shoots the prototype. The ids must exist in the validation plan (`validation.py init` creates it) and match the `S01=` ids used for the frames; otherwise `snap` writes a one-screen plan and every frame lands in "Only in the frame".
+3. `python3 $V changes --app <id> --name <change> --left figma --right after` writes `figma-vs-build.md`.
 
 ## Step 5. Report
 - Figma link with the `node-id` of the page, the Wireflow board and the Specs board.

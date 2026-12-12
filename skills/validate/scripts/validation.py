@@ -1226,8 +1226,14 @@ def snap_figma(cfg, a):
         todo[name] = src
     out = img_dir / "figma"
     out.mkdir(parents=True, exist_ok=True)
-    for name, src in todo.items():
-        shutil.copyfile(src, out / name)
+    try:
+        for name, src in todo.items():
+            target = out / name
+            if target.exists() and os.path.samefile(src, target):   # the frame is already there (--image pointed into figma/)
+                continue
+            shutil.copyfile(src, target)
+    except OSError as e:
+        die("cannot import the frames into %s: %s" % (shown(cfg, out), e.strerror or e))
     widths = sorted({int(SHOT_FILE.match(n).group(3)) for n in todo})
     print("%d frame(s) → %s" % (len(todo), shown(cfg, out)))
     print("Next: validation.py snap --tag after --viewports %s, then changes --left figma --right after" % ",".join(map(str, widths)))
@@ -1239,6 +1245,8 @@ def cmd_snap(cfg, a):
     if getattr(a, "image", None) and a.tag != "figma":
         die("--image goes with --tag figma only")
     if a.tag == "figma":
+        if getattr(a, "screens", None) or getattr(a, "url", None) or getattr(a, "force", False):
+            die("--screens, --url and --force do not go with --tag figma")
         return snap_figma(cfg, a)
     app = app_cfg(cfg, a.app)
     md_dir, img_dir = change_dirs(cfg, a, a.name)
@@ -1387,7 +1395,10 @@ def changes_figma(cfg, a):
                 _cell(where), "![](%s)" % rel(fdir, p["file"]) if frame_only else "—", "—" if frame_only else "![](%s)" % rel(adir, p["file"]),
                 _cell(amount), note))
             continue
-        res = diff(fdir / p["file"], adir / p["file"], ddir / p["file"], th, min_px, overlap=True)
+        try:
+            res = diff(fdir / p["file"], adir / p["file"], ddir / p["file"], th, min_px, overlap=True)
+        except Exception as e:   # Pillow raises several types for a file it cannot read (a junk or cut PNG)
+            die("cannot compare %s: %s" % (p["file"], (str(e).splitlines() or [type(e).__name__])[0]))
         if res["status"] == "skipped":
             amount, height = tr("noPillow"), tr("noPillow")
         else:
@@ -2092,12 +2103,13 @@ def selftest():
             continue
         raise AssertionError("change_dirs accepted %r" % bad)
     # snap --tag figma: frame PNGs imported under the name of a build shot (no browser)
-    def snap_fig(images, tag="figma", cfg_=None, name="n9"):
+    def snap_fig(images, tag="figma", cfg_=None, name="n9", **extra):
         buf = io.StringIO()
         try:
             with contextlib.redirect_stdout(buf):
-                cmd_snap(cfg_ or ccfg, argparse.Namespace(
-                    app="a", name=name, tag=tag, image=images, artifacts=None, force=False, screens=None, viewports="1280,390", url=None))
+                cmd_snap(cfg_ or ccfg, argparse.Namespace(**dict(
+                    dict(app="a", name=name, tag=tag, image=images, artifacts=None, force=False, screens=None, viewports="1280,390", url=None),
+                    **extra)))
             return 0, buf.getvalue()
         except SystemExit as e:
             return e.code, buf.getvalue()
@@ -2130,6 +2142,19 @@ def selftest():
         # the mode is the first DS mode of the config
         code, out = snap_fig(["S01=%s" % fa], cfg_=dark, name="n8")
         assert code == 0 and (d / "docs/validation/a/changes/n8/figma/s01__default__390__dark.png").is_file(), out
+        # --image pointing at the file already in figma/: nothing is copied, nothing fails
+        same = fig / "s01__default__390__light.png"
+        keep = same.read_bytes()
+        code, out = snap_fig(["S01=%s" % same])
+        assert code == 0 and out.startswith("1 frame(s)") and same.read_bytes() == keep and len(list(fig.glob("*"))) == 2, out
+        # a copy that fails is one ERROR line, not a traceback (here the target name is a folder)
+        (d / "docs/validation/a/changes/n12/figma/s01__default__390__light.png").mkdir(parents=True)
+        code, out = snap_fig(["S01=%s" % fa], name="n12")
+        assert code == 1 and out.startswith("ERROR:") and len(out.strip().splitlines()) == 1, out
+        # --tag figma has no screens, url or force: say so instead of ignoring them
+        for extra in ({"screens": "S01"}, {"url": "http://localhost:1"}, {"force": True}):
+            code, out = snap_fig(["S01=%s" % fa], **extra)
+            assert code == 1 and out == "ERROR: --screens, --url and --force do not go with --tag figma\n", (extra, out)
         # the name is a shot name: pair_shots reads it
         assert SHOT_FILE.match("s01__default__390__light.png").groups() == ("s01", "default", "390", "light")
         # a failure writes nothing, even when an earlier --image was fine
@@ -2351,6 +2376,14 @@ def selftest():
         # the Vietnamese report fills every placeholder
         code, out = changes_fig("n5", cfg_=dict(ccfg2, language="vi"))
         assert code == 0 and "Khung Figma" in (fbase / "figma-vs-build.md").read_text(encoding="utf-8"), out
+        # a junk PNG next to a real shot: one ERROR line naming the file, no traceback
+        for side in ("figma", "after"):
+            (d / "docs/validation/a/changes/n11" / side).mkdir(parents=True)
+        png(d / "docs/validation/a/changes/n11/figma/s01__default__1280__light.png")
+        (d / "docs/validation/a/changes/n11/after/s01__default__1280__light.png").write_bytes(b"not a png")
+        code, out = changes_fig("n11")
+        assert code == 1 and out.startswith("ERROR: cannot compare s01__default__1280__light.png") and len(out.strip().splitlines()) == 1, out
+        assert not (d / "docs/validation/a/changes/n11/figma-vs-build.md").exists()
     # Pillow missing: the report is written with n/a, never a crash
     globals()["diff"] = lambda *a_, **k: {"status": "skipped", "why": "Pillow not installed"}
     try:
