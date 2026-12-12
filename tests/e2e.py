@@ -1021,7 +1021,8 @@ def main():
         long_txt = ("Craft fixture text that wraps onto many lines so the measure has a real paragraph to read here. " * 5).strip()
         write(cf / "index.html", "<!doctype html><html lang=\"en\"><head><title>craft</title><style>\n"
               "body{margin:0;font-family:sans-serif;font-size:16px} main{padding:0 20px} section>*,section>*>*{margin:0}\n"
-              ".mono{font-family:monospace;font-size:14px}</style></head><body><main>\n"
+              ".mono{font-family:monospace;font-size:14px} .wrap{width:600px;margin:0 auto}\n"
+              ":root{--acme-num-spacing-4:4px;--acme-num-spacing-8:8px}</style></head><body><main>\n"
               "<section id=\"bad\">\n"
               " <div id=\"sizes\"><div style=\"font-size:12px\">Twelve</div><div style=\"font-size:14px\">Fourteen</div>"
               "<div style=\"font-size:16px\">Sixteen</div><div style=\"font-size:20px\">Twenty</div><div style=\"font-size:28px\">Big</div></div>\n"
@@ -1039,6 +1040,11 @@ def main():
               " <p id=\"calm\" class=\"mono\" style=\"width:70ch\">" + long_txt + "</p>\n"
               " <h2 id=\"airy\" style=\"font-size:20px;margin:24px 0 8px\">Airy heading</h2>\n"
               " <p class=\"mono\">Short closing line.</p>\n"
+              "</section>\n"
+              "<section id=\"mixedsec\">\n"
+              " <div id=\"mixed\">Name:<p id=\"para\">" + long_txt + "</p></div>\n"
+              " <div class=\"wrap\">Centred container</div>\n"
+              " <div id=\"fixedm\" style=\"margin-left:37px\">Written margin</div>\n"
               "</section></main></body></html>\n")
         write(cf / "empty.html", "<!doctype html><html lang=\"en\"><head><title>empty</title></head><body><main>"
               "<div hidden style=\"font-size:40px\">only hidden content</div></main></body></html>\n")
@@ -1061,6 +1067,14 @@ def main():
             meas = [m["sel"] for r in bad for m in r.get("measures", [])]
             check(len(bad) == 2 and len(meas) == 2 and all("wide" in m for m in meas),
                   "validate.js --craft: the measure counts the wrapping paragraph only (not the one-line label)", json.dumps(bad)[:3000])
+            allm = [m["sel"] for r in regs for m in r.get("measures", [])]
+            check(sum("para" in m for m in allm) == len(views) and not any("mixed" in m for m in allm),
+                  "validate.js --craft: short text beside a block child is not a measure; the child paragraph counts once", json.dumps(allm))
+            sp = [(x["px"], x["sel"]) for v in views for x in v.get("rendered", {}).get("space", [])]
+            check(not any("wrap" in sel for _, sel in sp) and any(px == 37 and "fixedm" in sel for px, sel in sp),
+                  "validate.js --craft: an auto margin (margin: 0 auto) is no spacing; a written margin still is", json.dumps(sp))
+            check(st.get("CR-07") == "Deviates from the DS" and any("spacing" in pl for r in cjson["rows"] if r["code"] == "CR-07" for pl in r["places"]),
+                  "validation.py craft: CR-07 reads the spacing scale from ds.json > tokens.scale.spacing", json.dumps(cjson["rows"][-1]))
             lines = out.strip().splitlines()
             check(len(lines) <= 3 and "craft.md" in out and (cj[-1].parent / "craft.md").is_file()
                   and "default" in (cj[-1].parent / "craft.md").read_text(),

@@ -1639,6 +1639,19 @@ CRAFT_PLACES = 3                     # places listed per row; the counts always 
 CRAFT_ROLES = {"fontSize": "fontSize", "space": "spacing", "radius": "radius"}   # fact kind -> tokens.roles name
 
 
+def craft_role_prefixes(ds):
+    """Custom property prefix per fact kind for the DS scale of CR-07: tokens.roles.<role>; spacing reads tokens.scale.spacing
+    first (the shared scale, what adopt writes), then tokens.roles.spacing. A kind with no string prefix is None."""
+    tokens = (ds or {}).get("tokens") or {}
+    roles, scale = tokens.get("roles") or {}, tokens.get("scale") or {}
+    out = {}
+    for kind, role in CRAFT_ROLES.items():
+        names = [scale.get(role)] if role == "spacing" else []
+        names.append(roles.get(role))
+        out[kind] = next((n for n in names if isinstance(n, str) and n), None)
+    return out
+
+
 def _num(v):
     """12 -> '12', 12.25 -> '12.2' (short, for a place or a limit)."""
     v = round(float(v), 1)
@@ -1679,7 +1692,7 @@ def _craft_scale_row(views, source):
             if not values:
                 if role not in seen:
                     seen.add(role)
-                    blind.append("%s: no %s role in tokens.roles" % (role, role))
+                    blind.append("%s: no %s role in tokens.roles%s" % (role, role, " or tokens.scale.spacing" if role == "spacing" else ""))
                 continue
             for it in items:
                 compared += 1
@@ -1808,11 +1821,10 @@ def cmd_craft(cfg, a):
         if pl is None:   # no plan yet: the entry page only (craft never writes a plan)
             plan = tmp / "plan.json"
             plan.write_text(json.dumps({"screens": [{"id": "S01", "name": "Entry", "route": ""}], "flows": []}), encoding="utf-8")
-        roles = ((cfg.get("_ds") or {}).get("tokens") or {}).get("roles") or {}
         cmd = ["node", str(HERE / "validate.js"), "--url", url, "--plan", str(plan), "--out", str(tmp), "--shots", str(tmp / "shots"),
                "--viewports", a.viewports, "--modes", modes[0], "--mode-attr", attr, "--project", cfg["_root"],
                "--theming", json.dumps(theming), "--craft",
-               "--craft-roles", json.dumps({k: roles.get(r) for k, r in CRAFT_ROLES.items()})]
+               "--craft-roles", json.dumps(craft_role_prefixes(cfg.get("_ds")))]
         if limits.get("regions"):
             cmd += ["--craft-regions", json.dumps(limits["regions"])]
         if a.screens:
@@ -2341,6 +2353,14 @@ def selftest():
     assert crow([cview([creg(sizes=[1, 2, 3])])], "CR-01", limits=lim2)["status"] == "Missing"
     assert crow([cview([creg(measures=[{"sel": "p", "charsPerLine": 30}])])], "CR-04", limits=lim2)["status"] == "Pass"
     assert crow([cview([creg(columns=[{"sel": "a", "lefts": [0, 7]}])])], "CR-03", limits=lim2)["status"] == "Pass"
+    # the DS scale of CR-07: spacing reads tokens.scale.spacing first, then tokens.roles.spacing (adopt writes only the scale)
+    P = craft_role_prefixes
+    assert P({"tokens": {"scale": {"spacing": "--a-sp-"}}}) == {"fontSize": None, "space": "--a-sp-", "radius": None}, "scale.spacing only"
+    assert P({"tokens": {"roles": {"spacing": "--a-r-", "fontSize": "--a-fs-", "radius": "--a-rd-"}}}) == \
+        {"fontSize": "--a-fs-", "space": "--a-r-", "radius": "--a-rd-"}, "roles only"
+    assert P({"tokens": {"scale": {"spacing": "--a-sp-"}, "roles": {"spacing": "--a-r-"}}})["space"] == "--a-sp-", "scale wins"
+    assert P({"tokens": {"scale": {"spacing": 4}, "roles": {"spacing": "--a-r-"}}})["space"] == "--a-r-", "a non-string scale is ignored"
+    assert P({}) == P(None) == {"fontSize": None, "space": None, "radius": None}, "no tokens"
     # craft report and command (facts from --json, no browser); locale keys of validate.json in both languages
     en = json.loads((KIT / "locales/en/validate.json").read_text(encoding="utf-8"))
     vi = json.loads((KIT / "locales/vi/validate.json").read_text(encoding="utf-8"))

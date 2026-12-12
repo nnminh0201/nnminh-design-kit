@@ -472,11 +472,24 @@ async function craftFacts(page, roles, regions) {
       for (let i = 1; i < kids.length; i++) if (kids[i].b.top < kids[i - 1].b.bottom - 1) return [];
       return kids;
     };
-    const lineCount = (el, fs) => {   // lines of text: tops of the text boxes more than half a font size apart
-      const rg = document.createRange(); rg.selectNodeContents(el);
-      const tops = [...rg.getClientRects()].filter(r => r.width > 0 && r.height > 0).map(r => r.top).sort((a, b) => a - b);
+    // the text nodes a block lays out itself: its own and those of inline descendants, never those of child blocks
+    const flowText = el => {
+      const out = [];
+      const walk = n => { for (const c of n.childNodes) {
+        if (c.nodeType === 3) { if (c.textContent.trim()) out.push(c); }
+        else if (c.nodeType === 1 && /^(inline|contents)$/.test(getComputedStyle(c).display)) walk(c); } };
+      walk(el);
+      return out;
+    };
+    const lineCount = (nodes, fs) => {   // lines of text: tops of the text boxes more than half a font size apart
+      const tops = [];
+      for (const n of nodes) { const rg = document.createRange(); rg.selectNodeContents(n);
+        for (const r of rg.getClientRects()) if (r.width > 0 && r.height > 0) tops.push(r.top); }
+      tops.sort((a, b) => a - b);
       return tops.filter((t, i) => i === 0 || t - tops[i - 1] > fs / 2).length;
     };
+    // margin the author wrote as a length (auto margins have a used px value that nobody wrote: not a spacing)
+    const isAuto = (el, prop) => { try { const v = el.computedStyleMap().get(prop); return !!v && v.toString() === 'auto'; } catch (e) { return false; } };
     const canvas = document.createElement('canvas').getContext('2d');
     const seen = new Set();
     for (const reg of regs) {
@@ -489,17 +502,21 @@ async function craftFacts(page, roles, regions) {
         const fs = parseFloat(s.fontSize);
         if (ownText(el)) {
           f.sizes.add(r1(fs)); f.weights.add(Number(s.fontWeight) || s.fontWeight); keep('fontSize', fs, el);
-          const lines = /^inline/.test(s.display) || s.display === 'contents' ? 0 : lineCount(el, fs);
-          if (lines >= 2) {   // reading text: a block that wraps onto two lines or more
+          const nodes = /^inline/.test(s.display) || s.display === 'contents' ? [] : flowText(el);
+          const lines = nodes.length ? lineCount(nodes, fs) : 0;
+          if (lines >= 2) {   // reading text: a block's own text that wraps onto two lines or more (child blocks count on their own)
             canvas.font = s.fontStyle + ' ' + s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily;
-            const txt = el.textContent.replace(/\s+/g, ' ').trim();
+            const txt = nodes.map(n => n.textContent).join('').replace(/\s+/g, ' ').trim();
             const avg = canvas.measureText(txt).width / Math.max(txt.length, 1);
             const w = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
             if (avg > 0 && w > 0) f.measures.push({ sel: label(el), charsPerLine: r1(w / avg), lines });
           }
         }
         for (const p of ['marginTop', 'marginRight', 'marginBottom', 'marginLeft', 'paddingTop', 'paddingRight', 'paddingBottom',
-          'paddingLeft', 'rowGap', 'columnGap']) keep('space', parseFloat(s[p]) || 0, el);
+          'paddingLeft', 'rowGap', 'columnGap']) {
+          if (/^margin/.test(p) && isAuto(el, p.replace(/[A-Z]/g, c => '-' + c.toLowerCase()))) continue;
+          keep('space', parseFloat(s[p]) || 0, el);
+        }
         for (const p of ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius'])
           if (/px/.test(s[p]) && !/%/.test(s[p])) keep('radius', parseFloat(s[p]) || 0, el);
         // left edges of the blocks stacked in this parent; a block centred in the parent is not an edge
