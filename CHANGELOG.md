@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.20.0 · 2026-12-12
+A critique checked whether a screen was clear, usable and complete, but not whether it was well made: crowded type, drifting edges, long lines and blurred groups passed as long as the DS components were there. `review` critique now has a Craft group (measured items, named principles and the project's own taste), `prototype` takes one read-only look at craft before it reports, a new DESIGN.md starts with five default `dos`, and `explore` can name the axes on which directions differ.
+
+Added
+- `skills/review/references/craft.md`: the craft checklist inside the DS. Tier A, measured: `CR-01` to `CR-07` (font-size and font-weight steps per region, left-edge drift, measure of text blocks, gaps inside against between groups, space above against below a heading, rendered values on the DS scale), `CR-08` and `CR-09` (contrast, touch targets) read from the `validate` report. Tier B, named principles judged by eye: `CR-20` to `CR-32` (proximity, common region, one focal point, hierarchy, spacing rhythm, density, simultaneous choices, button weight, same role same look, quieter tokens, text blocks, icons, decoration), each with its source, how to check, fail signs and a fix in DS components. Tier C reads the `dos` and reference screens of DESIGN.md (`DM-n`). An AI slop signs table maps each sign to its `CR` codes. `skills/review/references/NOTICE` credits the sources (Butterick, Laws of UX, WCAG 2.2, Impeccable at commit `66b4191`, Apache-2.0, Wathan and Schoger) and records the licence check.
+- `validate.js --craft` collects raw facts per screen, state and width (1280 and 390, first DS mode): font sizes and weights per region, left edges of stacked blocks, characters per line of text that wraps onto two lines or more, gaps, space around headings, rendered values against `tokens.roles`. Hidden, zero-size and off-canvas elements count for nothing. It holds no threshold.
+- `validation.py craft --app <id> [--screens S01,S02] [--viewports 1280,390] [--dir <folder>] [--json <results.json>]` judges those facts against `ds.json > craft` and writes `craft.json` and `craft.md` under `<paths.validation>/<app>/craft/<date>/`; it prints three lines at most and never writes a baseline. A region with nothing to measure is N/A, never Pass; a missing `fontSize`, `spacing` or `radius` role makes `CR-07` Can't tell with the role named; `CR-07` off the scale is "Deviates from the DS", a DS deviation for the audit.
+- `kit.config.json > prototype.craftPass` (default `true`, in `kitconf.py` and `kitconf.js`, type check in `kitconf.py check`, row in `docs/config.md`).
+- `ds.json > craft` (optional): `maxTypeSteps` 4, `maxWeightSteps` 3, `alignTolerancePx` 1, `measure` `{min 45, max 90}` (merged per sub-key), `groupGapRatio` 1.5, `headingGapRatio` 1.0 and `regions`. Kit defaults in both `kitconf` files; the report says "default" for each key the profile does not declare. `kitconf.py check` reports a wrong type or an unknown key.
+- `review` critique always loads `craft.md`, runs `validation.py craft` on a rendered screen and reports a **Craft** table `Code | Item | Status | Note`. Craft findings join the numbered findings, Should fix at most; an `(observed: …)` item is Nice to have at most. A `DM-n` item that says the same as a `CR` item is written once, under the `CR` code.
+- `prototype` step 6b, craft pass: after step 6 passes, `validation.py craft` on the screens of the wave, then tier B and the slop table of `craft.md`, findings under "Craft" in the report. It edits nothing, runs unattended too, and does not loop; a `craft` failure makes tier A Can't tell and never stops the run. `prototype.craftPass: false` skips it, with one line in the report.
+- `design.py init` seeds five default `dos` marked `(observed: kit default)` (English and Vietnamese in `locales/*/context.json`). A fresh DESIGN.md therefore shows a NOTE "5 observed item(s)" in `design.py check` until they are confirmed or deleted.
+- `explore.py init --axes density,layout,motion` (any subset): each direction fills `axes` in `directions.json` with a DS density value, a catalogue page pattern or a duration token under `tokens.roles.duration`. `check` rejects a density or motion value the DS does not offer and warns about a layout outside the catalogue patterns; `compare.html` shows each `axis: value`. Axes add to the structural difference and never replace it.
+
+Not done on purpose
+- No new kit rule and no change of any `must` or `should` level.
+- No overall score and no percentage of items passed, for the Craft table too.
+- No outside skill vendored or enabled: the principles are distilled into kit words, the sources are named in `craft.md` and `references/NOTICE`.
+- Craft never edits the app and never proposes a colour, font, radius or value outside the DS; fixes are the user's pick, in a new `prototype` round.
+- `CR-08` and `CR-09` are read from the `validate` report, not measured twice.
+- The attributions to Wathan and Schoger (`CR-22`, `CR-23`, `CR-24`, `CR-27`, `CR-29`) follow the principle names of the design spec and are not checked against the article text.
+- The motion axis of `explore` offers duration tokens only; easing is left for later.
+- Figma input for the craft measure is a later PR (PR 2), and so is a Code Connect export (PR 3).
+
+Upgrade
+- A kit update brings it. A project may add `ds.json > craft` (keys in `docs/config.md`); without it the kit defaults apply.
+- `prototype.craftPass` is `true` by default; set it to `false` in `kit.config.json` to skip the pass.
+- `design.py init` never touches an existing DESIGN.md, so the default `dos` appear only in new files.
+
+Tests: `validation.py --selftest` (craft judging, N/A on an empty view, default limits, `CR-07` without a role, report and locale key parity), `kitconf.py --selftest` (`prototype.craftPass`, `ds.json > craft`), `design.py --selftest` (default `dos`), `explore.py --selftest` (axes) and `tests/e2e.py` (`validate.js --craft` with a hidden element and short text, `validation.py craft`, the `craft.md` and `NOTICE` text, critique and `prototype` step 6b text, `explore.py init --axes`, the version).
+
 ## 0.19.0 · 2026-12-11
 When an agent changed a screen that already existed, the reviewer got a text report and had to open the app and guess what moved. `prototype` now takes "before" shots before it edits an existing screen, "after" shots when it is done, and writes one Markdown file that shows both side by side.
 

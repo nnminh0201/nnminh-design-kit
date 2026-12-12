@@ -278,8 +278,8 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.19.0"] * 3 and "## 0.19.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.19.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.20.0"] * 3 and "## 0.20.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.20.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     shutil.rmtree(d / ".claude")
 
     # wave status file and the next step (waves.py, kitconf.py next, brief.skip)
