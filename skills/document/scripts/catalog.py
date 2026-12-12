@@ -773,24 +773,37 @@ def cmd_export(cfg, d, a):
     if stack in ("html", "all"):
         files.append(("html/INDEX.md", render_index(cfg, plan["indexRows"])))
     out = Path(a.out)
-    if out.exists() and not out.is_dir():
-        die("--out %s exists and is not a folder" % a.out)
-    root = out.resolve()
     todo, skip, always = [], 0, []
-    for rel, text in files + [("UNMAPPED.md", render_unmapped(cfg, plan["unmapped"], names))]:
-        p = out / rel
-        if p.is_symlink() or (p.exists() and not p.is_file()) or root not in p.resolve().parents:
-            die("%s is not a plain file inside --out: nothing was written" % rel)
-        top = next((q for q in p.parents if q.exists()), None)  # the first folder above the target that is there
+    try:
+        if out.exists() and not out.is_dir():
+            die("--out %s exists and is not a folder" % a.out)
+        top = next((q for q in out.parents if q.exists()), None) if not out.exists() else None
         if top is not None and not top.is_dir():
-            die("%s is not a folder, so %s cannot be written: nothing was written" % (top, rel))
-        generated = rel in ("UNMAPPED.md", "html/INDEX.md")  # generated lists: always rewritten
-        if p.exists() and not a.force and not generated:
-            skip += 1
-        else:
-            todo.append((p, text))
-            if not generated:
-                always.append(rel)
+            die("%s is not a folder, so --out %s cannot be created" % (top, a.out))
+        for rel, text in files + [("UNMAPPED.md", render_unmapped(cfg, plan["unmapped"], names))]:
+            p, bad = out, None
+            parts = rel.split("/")
+            if any(x in ("", ".", "..") for x in parts):
+                bad = "is not a relative path"
+            for i, part in enumerate(parts):
+                if bad:
+                    break
+                p = p / part
+                if p.is_symlink():  # dangling, looping or pointing anywhere: never written through
+                    bad = "has a symbolic link in its path (%s)" % "/".join(parts[:i + 1])
+                elif p.exists() and (p.is_dir() if i == len(parts) - 1 else not p.is_dir()):
+                    bad = "has a %s where a %s belongs (%s)" % ("folder" if i == len(parts) - 1 else "file", "file" if i == len(parts) - 1 else "folder", "/".join(parts[:i + 1]))
+            if bad:
+                die("%s %s: nothing was written" % (rel, bad))
+            generated = rel in ("UNMAPPED.md", "html/INDEX.md")  # generated lists: always rewritten
+            if p.exists() and not a.force and not generated:
+                skip += 1
+            else:
+                todo.append((p, text))
+                if not generated:
+                    always.append(rel)
+    except (OSError, RuntimeError) as e:  # an unreadable folder, a loop
+        die("--out %s cannot be checked (%s): nothing was written" % (a.out, one_line(getattr(e, "strerror", None) or e)))
     try:
         for p, text in todo:  # the whole plan succeeded: only now anything is written
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -1129,6 +1142,23 @@ def _selftest_export():
     (out6d / "react").symlink_to(d / "elsewhere", target_is_directory=True)
     code, o = go(out6d, "react", "acme-ui")
     assert code == 1 and o.startswith("ERROR:") and tree(d / "elsewhere") == [], o
+    # a symlinked folder below --out (dangling, looping, or pointing anywhere) is refused before anything is written
+    out6e = d / "cc-guard-dangling"
+    out6e.mkdir()
+    (out6e / "vue").symlink_to("gone")
+    code, o = go(out6e, "all", "acme-ui")
+    assert code == 1 and o.startswith("ERROR:") and o.count("\n") == 1 and "Traceback" not in o and tree(out6e) == [], (o, tree(out6e))
+    out6f = d / "cc-guard-loop"
+    out6f.mkdir()
+    (out6f / "vue").symlink_to("loopb")
+    (out6f / "loopb").symlink_to("vue")
+    code, o = go(out6f, "all", "acme-ui")
+    assert code == 1 and o.startswith("ERROR:") and o.count("\n") == 1 and "Traceback" not in o and tree(out6f) == [], (o, tree(out6f))
+    out6g = d / "cc-guard-inside"
+    (out6g / "real").mkdir(parents=True)
+    (out6g / "react").symlink_to("real", target_is_directory=True)
+    code, o = go(out6g, "react", "acme-ui")
+    assert code == 1 and o.startswith("ERROR:") and tree(out6g) == [], (o, tree(out6g))
     code, o = go("", "html")
     assert code == 1 and o.startswith("ERROR:") and "--out" in o, o
     # a duplicate file name is listed with the file that was kept
