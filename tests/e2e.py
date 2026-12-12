@@ -1019,6 +1019,43 @@ def main():
             check(cmd_md.is_file() and "Banner added" in md and link and (cmd_md.parent / link.group(1)).is_file()
                   and len(out.strip().splitlines()) <= 2 and "Report:" in out,
                   "validation.py changes: before-after.md with the note, resolving image links, two lines of output", md[:1500] + out)
+            # snap --tag figma: frame PNGs land next to the build shots under the same names, with no browser and no plan
+            try:
+                from PIL import Image as FigImg
+            except ImportError:
+                FigImg = None
+                print("skip  validation.py snap --tag figma (Pillow not installed)")
+            if FigImg:
+                cdir = d / "chg/changes/2026-12-11-t"
+                fr = d / "frames"
+                fr.mkdir()
+                for w in (390, 1280):
+                    FigImg.new("RGB", (w, 700), (240, 240, 240)).save(fr / ("f%d.png" % w))
+                shots_before = sorted(f.name for f in (cdir / "before").glob("*.png"))
+                shots_after = sorted(f.name for f in (cdir / "after").glob("*.png"))
+                FG = [PY, S / "validate/scripts/validation.py", "snap", "--app", "acme-web", "--dir", chg, "--name", "2026-12-11-t", "--tag", "figma"]
+                out = run(FG + ["--image", "S01=%s" % (fr / "f390.png"), "--image", "S02=%s" % (fr / "f1280.png")], d)
+                fshots = sorted(f.name for f in (cdir / "figma").glob("*.png"))
+                check(len(out.strip().splitlines()) == 2 and out.startswith("2 frame(s)") and "Next:" in out and "--viewports 390,1280" in out
+                      and "changes --left figma --right after" in out,
+                      "validation.py snap --tag figma: two lines, the frames and the next step", out)
+                check(fshots == ["s01__default__390__light.png", "s02__default__1280__light.png"]
+                      and "s01__default__390__light.png" in shots_after and "s02__default__1280__light.png" in shots_after,
+                      "validation.py snap --tag figma: frame shots are named like the after shots, so they pair", "%s | %s" % (fshots, shots_after))
+                out = run(FG + ["--image", "S01=%s" % (fr / "f390.png")], d)
+                check(len(list((cdir / "figma").glob("*.png"))) == 2, "validation.py snap --tag figma: importing a screen again replaces its file", out)
+                (fr / "fake.png").write_text("not a png")
+                out = run(FG + ["--image", "S01=%s" % (fr / "fake.png")], d, expect=1)
+                check(out.startswith("ERROR:") and "PNG" in out and len(out.strip().splitlines()) == 1,
+                      "validation.py snap --tag figma: a file that is not a PNG stops with one ERROR line", out)
+                out = run(FG, d, expect=1)
+                check(out.startswith("ERROR:") and "--image" in out, "validation.py snap --tag figma: no --image stops with an ERROR line", out)
+                out = run(SN + ["--tag", "after", "--image", "S01=%s" % (fr / "f390.png")], d, expect=1)
+                check(out.startswith("ERROR:") and "--tag figma" in out, "validation.py snap: --image with another tag stops with an ERROR line", out)
+                check(sorted(f.name for f in (cdir / "before").glob("*.png")) == shots_before
+                      and sorted(f.name for f in (cdir / "after").glob("*.png")) == shots_after
+                      and cmd_md.read_text() == md,
+                      "validation.py snap --tag figma: the before and after shots and before-after.md are untouched")
             # a view that fails (a step that cannot run) is reported, never dropped silently; the other shots are kept
             write(chg / "plan.json", json.dumps({"screens": [{"id": "S01", "route": ""},
                                                              {"id": "S03", "route": "", "steps": [{"click": "#no-such-control", "timeout": 300}]}]}))

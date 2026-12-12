@@ -96,9 +96,13 @@ Every command takes --dir <folder>: plan, runs and baseline there instead of <pa
   validation.py baseline --app <id> [--run <run folder>]
       Accept the screenshots of a run (default: the latest) as the new baseline. Only after a human looked.
   validation.py snap --app <id> --name <change> --tag before|after [--screens S01,S02] [--viewports 1280,390] [--url <entry>] [--force]
+  validation.py snap --app <id> --name <change> --tag figma --image S01=<frame.png> [--image S02=<frame.png> ...]
       Screenshots of the screens a change touches (validate.js --shots-only: no checks, no flows, the first DS mode) into
       <paths.validation>/<app>/changes/<change>/<tag>/ (or <artifacts>/<app>/changes/<change>/<tag>/). The before shots of a name are
       kept: a second snap --tag before stops unless --force. Never touches the baseline.
+      --tag figma opens no browser: it imports frame PNGs (exported from Figma at 1:1) as <figma>/<screen>__default__<width>__<first DS
+      mode>.png, the name of a build shot, so that changes can pair them with the after shots. Needs Pillow; importing a screen again
+      replaces its file; a file Pillow cannot read as a PNG stops the command with nothing written.
   validation.py changes --app <id> --name <change> [--note S01="what changed"]...
       Pairs the before and after shots of a change, compares them with the same pixel rule as run, writes diff/ for the shots that
       changed and before-after.md (template skills/prototype/assets/before-after.md): a table with both images, the share of changed
@@ -1153,8 +1157,70 @@ def change_dirs(cfg, a, name):
     return md_dir, (art / a.app / "changes" / name if art else md_dir)
 
 
+IMAGE_ARG = re.compile(r"^([A-Za-z0-9._-]+)=(.+)$")   # --image <screen id>=<path>
+
+
+def png_width(path):
+    """Pixel width of a PNG file, read with Pillow. ValueError (with a reason) when the file is missing, is not a PNG or is
+    damaged; ImportError when Pillow is not installed."""
+    from PIL import Image
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError("no such file")
+    try:
+        with Image.open(p) as im:
+            if im.format != "PNG":
+                raise ValueError("not a PNG file")
+            width = im.width
+        with Image.open(p) as im:
+            im.verify()
+    except ValueError:
+        raise
+    except Exception as e:   # Pillow raises several types for a file it cannot read
+        raise ValueError("Pillow cannot read it as a PNG (%s)" % ((str(e).splitlines() or [type(e).__name__])[0]))
+    return width
+
+
+def snap_figma(cfg, a):
+    """snap --tag figma: import frame PNGs under the name of a build shot (no browser; only the width is read from a frame;
+    the screen id is lowercased and slugged the way validate.js does it, so the names pair).
+    Everything is checked first: when one --image fails, nothing is written."""
+    if not a.image:
+        die("--tag figma needs --image S01=<frame.png> (repeatable): the frames exported from Figma at 1:1")
+    md_dir, img_dir = change_dirs(cfg, a, a.name)
+    mode = mode_setup(cfg)[1][0]   # the first DS mode, as for the after shots
+    todo = {}   # target file name -> source path
+    for arg in a.image:
+        m = IMAGE_ARG.match(arg or "")
+        if not m:
+            die("--image %s: use <screen id>=<png path>, the id with letters, digits, '.', '_' and '-'" % arg)
+        sid, src = m.groups()
+        try:
+            width = png_width(src)
+        except ImportError:
+            die("Pillow is not installed, so the frame widths cannot be read (pip install pillow)")
+        except ValueError as e:
+            die("--image %s: %s" % (arg, e))
+        name = "%s__default__%d__%s.png" % (re.sub(r"[^a-z0-9]+", "-", sid.lower()).strip("-") or "x", width, mode)   # as validate.js slugs the id
+        if name in todo:
+            die("--image: %s is given twice for the same screen at width %d" % (sid, width))
+        todo[name] = src
+    out = img_dir / "figma"
+    out.mkdir(parents=True, exist_ok=True)
+    for name, src in todo.items():
+        shutil.copyfile(src, out / name)
+    widths = sorted({int(SHOT_FILE.match(n).group(3)) for n in todo})
+    print("%d frame(s) → %s" % (len(todo), shown(cfg, out)))
+    print("Next: validation.py snap --tag after --viewports %s, then changes --left figma --right after" % ",".join(map(str, widths)))
+
+
 def cmd_snap(cfg, a):
-    """Screenshots of the screens a change touches, with validate.js --shots-only: no checks, no flows, first DS mode only."""
+    """Screenshots of the screens a change touches, with validate.js --shots-only: no checks, no flows, first DS mode only.
+    --tag figma imports frame PNGs instead (snap_figma)."""
+    if getattr(a, "image", None) and a.tag != "figma":
+        die("--image goes with --tag figma only")
+    if a.tag == "figma":
+        return snap_figma(cfg, a)
     app = app_cfg(cfg, a.app)
     md_dir, img_dir = change_dirs(cfg, a, a.name)
     out = img_dir / a.tag
@@ -1920,6 +1986,73 @@ def selftest():
         except SystemExit:
             continue
         raise AssertionError("change_dirs accepted %r" % bad)
+    # snap --tag figma: frame PNGs imported under the name of a build shot (no browser)
+    def snap_fig(images, tag="figma", cfg_=None, name="n9"):
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                cmd_snap(cfg_ or ccfg, argparse.Namespace(
+                    app="a", name=name, tag=tag, image=images, artifacts=None, force=False, screens=None, viewports="1280,390", url=None))
+            return 0, buf.getvalue()
+        except SystemExit as e:
+            return e.code, buf.getvalue()
+
+    fig = d / "docs/validation/a/changes/n9/figma"
+    code, out = snap_fig(None)
+    assert code == 1 and out.startswith("ERROR:") and "--image" in out and not fig.exists(), out
+    code, out = snap_fig(["S01=%s" % (d / "x.png")], tag="after")
+    assert code == 1 and out.startswith("ERROR:") and "--tag figma" in out and not fig.exists(), out
+    try:
+        from PIL import Image as FigImage
+    except ImportError:
+        FigImage = None
+        print("NOTE: Pillow is not installed: the figma snap cases that read images were skipped")
+    if FigImage:
+        fa, fb, fc = d / "f390.png", d / "f1280.png", d / "f390b.png"
+        FigImage.new("RGB", (390, 800), (10, 20, 30)).save(fa)
+        FigImage.new("RGB", (1280, 600), (10, 20, 30)).save(fb)
+        FigImage.new("RGB", (390, 900), (200, 20, 30)).save(fc)
+        dark = dict(ccfg, _ds={"theming": {"mode": {"attr": "data-mode", "values": ["dark", "light"]}}})
+        code, out = snap_fig(["S01=%s" % fa, "Home.2=%s" % fb])
+        assert code == 0 and len(out.strip().splitlines()) == 2, out
+        assert out.splitlines()[0] == "2 frame(s) → docs/validation/a/changes/n9/figma", out
+        assert out.splitlines()[1] == "Next: validation.py snap --tag after --viewports 390,1280, then changes --left figma --right after", out
+        assert sorted(f.name for f in fig.glob("*")) == ["home-2__default__1280__light.png", "s01__default__390__light.png"], list(fig.glob("*"))
+        # importing the same screen again replaces its file, nothing else changes
+        code, out = snap_fig(["S01=%s" % fc])
+        assert code == 0 and out.startswith("1 frame(s)"), out
+        assert FigImage.open(fig / "s01__default__390__light.png").size == (390, 900) and len(list(fig.glob("*"))) == 2
+        # the mode is the first DS mode of the config
+        code, out = snap_fig(["S01=%s" % fa], cfg_=dark, name="n8")
+        assert code == 0 and (d / "docs/validation/a/changes/n8/figma/s01__default__390__dark.png").is_file(), out
+        # the name is a shot name: pair_shots reads it
+        assert SHOT_FILE.match("s01__default__390__light.png").groups() == ("s01", "default", "390", "light")
+        # a failure writes nothing, even when an earlier --image was fine
+        before = sorted((f.name, f.stat().st_size) for f in fig.glob("*"))
+        (d / "fake.png").write_text("not a png at all")
+        FigImage.new("RGB", (30, 30)).save(d / "pic.jpg")
+        (d / "cut.png").write_bytes(fa.read_bytes()[:60])
+        for bad, why in (("S02=%s" % (d / "fake.png"), "PNG"), ("S02=%s" % (d / "nope.png"), "no such file"),
+                         ("S02=%s" % (d / "pic.jpg"), "PNG"), ("S02=%s" % (d / "cut.png"), "PNG"), ("S02", "<screen id>"),
+                         ("S 02=%s" % fa, "<screen id>"), ("S 2=%s" % fa, "<screen id>"), ("=%s" % fa, "<screen id>"),
+                         ("S02=%s" % d, "no such file")):
+            code, out = snap_fig(["S03=%s" % fa, bad])
+            assert code == 1 and out.startswith("ERROR:") and why in out and len(out.strip().splitlines()) == 1, (bad, out)
+            assert sorted((f.name, f.stat().st_size) for f in fig.glob("*")) == before and not (fig / "s03__default__390__light.png").exists(), bad
+        code, out = snap_fig(["S05=%s" % fa, "s05=%s" % fc], name="n7")
+        assert code == 1 and "twice" in out and not (d / "docs/validation/a/changes/n7").exists(), out
+    # Pillow missing: ERROR, nothing written
+    real_pil = {k: sys.modules.get(k) for k in ("PIL", "PIL.Image")}
+    sys.modules["PIL"] = sys.modules["PIL.Image"] = None
+    try:
+        code, out = snap_fig(["S01=%s" % (d / "x.png")], name="n6")
+    finally:
+        for k, v in real_pil.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+    assert code == 1 and out.startswith("ERROR:") and "Pillow" in out and not (d / "docs/validation/a/changes/n6").exists(), out
     # pair_shots, render_template, cmd_changes (before/after Markdown)
     bd, ad = d / "pairs/before", d / "pairs/after"
     bd.mkdir(parents=True)
@@ -2074,7 +2207,8 @@ def main():
     p = sub.add_parser("snap", help="shots of the screens a change touches, before or after it (prototype step 3b)")
     p.add_argument("--app", required=True)
     p.add_argument("--name", required=True, help="name of the change, e.g. 2026-12-11-header-search (the folder under changes/)")
-    p.add_argument("--tag", required=True, choices=("before", "after"))
+    p.add_argument("--tag", required=True, choices=("before", "after", "figma"))
+    p.add_argument("--image", action="append", help="with --tag figma: a frame exported from Figma, S01=<frame.png> (repeatable)")
     p.add_argument("--screens", help="comma list of plan screen ids (default: every screen of the plan)")
     p.add_argument("--viewports", default="1280,390")
     p.add_argument("--url", help="entry URL (default: plan url, else the app entry)")
