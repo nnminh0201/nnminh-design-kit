@@ -34,5 +34,6 @@
   "explore.axes": "Trục khác biệt",
   "explore.axis.density": "Mật độ",
   "explore.axis.layout": "Bố cục",
-  "explore.axis.motion": "Chuyển động"
+  "explore.axis.motion": "Chuyển động",
+  "explore.axis.easing": "Đường cong chuyển động"
 }

@@ -8,13 +8,15 @@ Commands:
       version label and an "exploration" banner. Never overwrites: an existing folder is an error.
       --axes (any subset): named axes of difference on top of the structural difference. Values come
       from the DS only: density = ds.json > theming.density.values, layout = page pattern ids of the
-      catalogue, motion = duration tokens under tokens.roles.duration. A density or motion axis the DS
-      offers no values for is an error.
+      catalogue, motion = duration tokens under tokens.roles.duration and, when the DS has a
+      tokens.roles.easing role, an optional easing token per direction (key "easing" in axes; with
+      easing alone the motion axis carries the easing value only). A density or motion axis the DS
+      offers no values for is an error (motion: neither role has tokens).
   explore.py check <slug>
       Validate the exploration: every direction page exists, embeds the DS markers and the version meta,
       has no raw hex/rgb colours outside the DS block; directions.json has a name, summary, pros, cons
       and effort for every direction; statuses agree with the decision; every chosen axis has a value
-      the DS offers (a layout outside the catalogue patterns is a WARN). Exit 1 on error.
+      the DS offers (motion: a duration token and, when given, an easing token of the DS) (a layout outside the catalogue patterns is a WARN). Exit 1 on error.
   explore.py compare <slug>
       Write compare.html: the directions side by side (or one at a time) in a phone, tablet or desktop
       frame, with summary, pros, cons, risks and DS fit under each (and "axis: value" when the exploration
@@ -101,23 +103,48 @@ def ds_pattern_ids(cfg):
 
 def axis_options(cfg):
     """{axis: [values the DS offers]}: density = ds.json > theming.density.values, layout = catalogue page pattern ids,
-    motion = names of the duration tokens (tokens.roles.duration prefix) defined in the DS CSS bundle."""
+    motion = names of the duration tokens (tokens.roles.duration prefix) defined in the DS CSS bundle,
+    easing = names of the easing tokens (tokens.roles.easing prefix); easing is the second value of the motion axis,
+    never an axis of its own."""
     ds = cfg.get("_ds") or {}
     dens = ((ds.get("theming") or {}).get("density") or {})
-    prefix = ((ds.get("tokens") or {}).get("roles") or {}).get("duration")
-    motion = sorted(n for n in css_tokens(cfg) if n.startswith(prefix)) if prefix else []
+    roles = (ds.get("tokens") or {}).get("roles") or {}
+    toks = css_tokens(cfg) if roles.get("duration") or roles.get("easing") else {}
+
+    def with_prefix(role):
+        prefix = roles.get(role)
+        return sorted(n for n in toks if n.startswith(prefix)) if prefix else []
     return {"density": [str(v) for v in (dens.get("values") or []) if str(v).strip()] if isinstance(dens, dict) else [],
-            "layout": ds_pattern_ids(cfg), "motion": motion}
+            "layout": ds_pattern_ids(cfg), "motion": with_prefix("duration"), "easing": with_prefix("easing")}
 
 
 AXIS_SOURCE = {"density": "ds.json > theming.density.values", "layout": "catalogue page patterns",
-               "motion": "tokens.roles.duration"}
+               "motion": "tokens.roles.duration", "easing": "tokens.roles.easing"}
+
+
+def axis_offered(opts, ax):
+    """True when the DS offers values for the axis (motion: duration or easing tokens)."""
+    return bool(opts.get(ax)) or (ax == "motion" and bool(opts.get("easing")))
+
+
+def axis_keys(opts, axes):
+    """The value keys one direction carries in "axes": one per axis, except motion, which is "motion" (a duration
+    token) when the DS has duration tokens and "easing" (an easing token) when it has easing tokens."""
+    keys = []
+    for ax in axes:
+        if ax == "motion":
+            keys += [k for k, o in (("motion", opts.get("motion")), ("easing", opts.get("easing"))) if o]
+        else:
+            keys.append(ax)
+    return keys
 
 
 def axis_errors(options, axes, direction):
     """ERROR messages for the axis values of one direction: an axis outside density/layout/motion, an empty value,
-    a density or motion axis the DS offers no values for, a density or motion value the DS does not offer.
-    A layout value outside the catalogue patterns is not an error (check_errors warns about it)."""
+    a density or motion axis the DS offers no values for, a density, duration or easing value the DS does not offer.
+    A layout value outside the catalogue patterns is not an error (check_errors warns about it). The easing value of
+    the motion axis is optional next to a duration token (older files have none), required when the DS has no
+    duration tokens."""
     i = direction.get("id", "?")
     vals = direction.get("axes") if isinstance(direction.get("axes"), dict) else {}
     errs = []
@@ -126,15 +153,29 @@ def axis_errors(options, axes, direction):
             errs.append("direction %s: unknown axis %r (axes: %s)" % (i, ax, ", ".join(AXES)))
             continue
         opts = options.get(ax) or []
-        if ax in ("density", "motion") and not opts:
-            errs.append("direction %s: axis %s has no DS values (%s is empty or missing); drop the axis" % (i, ax, AXIS_SOURCE[ax]))
+        if ax in ("density", "motion") and not axis_offered(options, ax):
+            src = AXIS_SOURCE[ax] if ax == "density" else "tokens.roles.duration and tokens.roles.easing"
+            errs.append("direction %s: axis %s has no DS values (%s is empty or missing); drop the axis" % (i, ax, src))
             continue
         v = str(vals.get(ax) or "").strip()
+        if ax == "motion":
+            eopts = options.get("easing") or []
+            if opts and not v:
+                errs.append("direction %s: axis motion is empty (choose from: %s)" % (i, ", ".join(opts)))
+            elif v and v not in opts:
+                errs.append("direction %s: motion %r is not a DS duration token (%s: %s)"
+                            % (i, v, AXIS_SOURCE["motion"], ", ".join(opts) or "none"))
+            e = str(vals.get("easing") or "").strip()
+            if not opts and not e:
+                errs.append("direction %s: axis motion is empty (choose an easing from: %s)" % (i, ", ".join(eopts)))
+            elif e and e not in eopts:
+                errs.append("direction %s: easing %r is not a DS easing token (%s: %s)"
+                            % (i, e, AXIS_SOURCE["easing"], ", ".join(eopts) or "none"))
+            continue
         if not v:
             errs.append("direction %s: axis %s is empty (choose from: %s)" % (i, ax, ", ".join(opts) or "a page pattern"))
-        elif ax in ("density", "motion") and v not in opts:
-            what = "a DS value" if ax == "density" else "a DS duration token"
-            errs.append("direction %s: %s %r is not %s (%s: %s)" % (i, ax, v, what, AXIS_SOURCE[ax], ", ".join(opts)))
+        elif ax == "density" and v not in opts:
+            errs.append("direction %s: %s %r is not a DS value (%s: %s)" % (i, ax, v, AXIS_SOURCE[ax], ", ".join(opts)))
     return errs
 
 
@@ -203,8 +244,9 @@ def cmd_init(cfg, a):
     if axes:
         opts = axis_options(cfg)
         for ax in axes:
-            if ax in ("density", "motion") and not opts[ax]:
-                die("the DS offers no %s values (%s is empty or missing): leave %s out of --axes" % (ax, AXIS_SOURCE[ax], ax))
+            if ax in ("density", "motion") and not axis_offered(opts, ax):
+                src = AXIS_SOURCE[ax] if ax == "density" else "tokens.roles.duration and tokens.roles.easing"
+                die("the DS offers no %s values (%s is empty or missing): leave %s out of --axes" % (ax, src, ax))
     d.mkdir(parents=True)
     data = {
         "slug": a.slug, "title": a.title, "question": a.question or "", "app": a.app or "",
@@ -216,12 +258,12 @@ def cmd_init(cfg, a):
     if axes:
         data = dict(list(data.items())[:6] + [("axes", axes)] + list(data.items())[6:])
         for x in data["directions"]:
-            x["axes"] = {ax: "" for ax in axes}
+            x["axes"] = {k: "" for k in axis_keys(opts, axes)}
     write_json(d, data)
     for i in range(n):
         (d / LETTERS[i]).mkdir()
         (d / LETTERS[i] / "index.html").write_text(direction_page(cfg, a.title, LETTERS[i], css), encoding="utf-8")
-    axes_line = t(cfg, "explore.briefAxes", axes=", ".join(t(cfg, "explore.axis." + ax) for ax in axes)) if axes else ""
+    axes_line = t(cfg, "explore.briefAxes", axes=", ".join(t(cfg, "explore.axis." + k) for k in axis_keys(opts, axes))) if axes else ""
     (d / "brief.md").write_text(t(cfg, "explore.briefTemplate", title=a.title, question=a.question or "…",
                                   date=today(), app=a.app or "…", axes=axes_line), encoding="utf-8")
     print("Created %s with %d directions: %s" % (d.relative_to(cfg["_root"]), n, ", ".join(LETTERS[:n])))
@@ -321,7 +363,13 @@ def axes_block(cfg, data, x):
     if not axes:
         return ""
     vals = x.get("axes") if isinstance(x.get("axes"), dict) else {}
-    lines = "".join("<p>%s: %s</p>" % (E(t(cfg, "explore.axis." + ax)), E(str(vals.get(ax) or "").strip() or "—")) for ax in axes)
+    keys = []
+    for ax in axes:
+        if ax == "motion" and "easing" in vals:   # an easing value, with or without a duration token
+            keys += (["motion"] if "motion" in vals else []) + ["easing"]
+        else:
+            keys.append(ax)
+    lines = "".join("<p>%s: %s</p>" % (E(t(cfg, "explore.axis." + k)), E(str(vals.get(k) or "").strip() or "—")) for k in keys)
     return '\n    <dt>%s</dt><dd class="axes">%s</dd>' % (E(t(cfg, "explore.axes")), lines)
 
 
@@ -547,7 +595,7 @@ def _quiet(fn, *a):
     return code, buf.getvalue()
 
 
-def _fixture(duration=True):
+def _fixture(duration=True, easing=False):
     import tempfile
     d = Path(tempfile.mkdtemp(prefix="explore-selftest-"))
     (d / "ds" / "acme" / "dist").mkdir(parents=True)
@@ -556,6 +604,9 @@ def _fixture(duration=True):
     if duration:
         roles["duration"] = "--a-duration-"
         css += ";--a-duration-fast:120ms;--a-duration-slow:300ms"
+    if easing:
+        roles["easing"] = "--a-ease-"
+        css += ";--a-ease-out:cubic-bezier(0,0,.2,1);--a-ease-standard:cubic-bezier(.4,0,.2,1)"
     (d / "ds" / "acme" / "dist" / "acme.css").write_text(css + "}\n.a-btn{padding:8px}\n", encoding="utf-8")
     (d / "ds" / "acme" / "ds.json").write_text(json.dumps({
         "name": "acme", "label": "Acme DS", "version": "1.0.0", "css": {"bundle": "dist/acme.css"},
@@ -589,7 +640,7 @@ def selftest():
     d, cfg = _fixture()
     opts = axis_options(cfg)
     assert opts == {"density": ["comfortable", "compact"], "layout": ["master-detail", "app-shell"],
-                    "motion": ["--a-duration-fast", "--a-duration-slow"]}, opts
+                    "motion": ["--a-duration-fast", "--a-duration-slow"], "easing": []}, opts
     # axis_errors: a density value the DS does not offer, an empty value, a valid set, layout outside the patterns
     e = axis_errors(opts, ["density"], {"id": "a", "axes": {"density": "roomy"}})
     assert len(e) == 1 and e[0].startswith("direction a:") and "roomy" in e[0] and "compact" in e[0], e
@@ -606,13 +657,72 @@ def selftest():
     opts2 = axis_options(cfg2)
     assert opts2["motion"] == [] and opts2["density"] == ["comfortable", "compact"], opts2
     e = axis_errors(opts2, ["motion"], {"id": "a", "axes": {"motion": "--a-duration-fast"}})
-    assert len(e) == 1 and "tokens.roles.duration" in e[0], e
+    assert len(e) == 1 and "tokens.roles.duration" in e[0] and "tokens.roles.easing" in e[0], e
+    assert opts["easing"] == [], "a duration-only DS has no easing options"
+    # motion axis, duration-only DS: one value per direction, exactly as before easing existed
+    code, out = _quiet(cmd_init, cfg, _ns("dur", "motion"))
+    assert code is None, out
+    dd = folder(cfg, "dur")
+    ddata = read_json(dd)
+    assert all(x["axes"] == {"motion": ""} for x in ddata["directions"]), ddata["directions"]
+    assert t(cfg, "explore.briefAxes", axes="Motion") in (dd / "brief.md").read_text(encoding="utf-8")
+    ddata = _fill(dd, {"a": {"motion": "--a-duration-fast"}, "b": {"motion": "--a-duration-slow"}})
+    assert check_errors(cfg, dd, ddata)[0] == []
+    ddata = _fill(dd, {"b": {"easing": "--a-ease-out"}})   # a DS without an easing role: no easing value
+    errs = check_errors(cfg, dd, ddata)[0]
+    assert len(errs) == 1 and "easing '--a-ease-out' is not a DS easing token" in errs[0] and "none" in errs[0], errs
+    # motion axis, DS with duration and easing tokens: both values, easing optional, both validated
+    d3, cfg3 = _fixture(easing=True)
+    opts3 = axis_options(cfg3)
+    assert opts3["motion"] == ["--a-duration-fast", "--a-duration-slow"] and opts3["easing"] == ["--a-ease-out", "--a-ease-standard"], opts3
+    code, out = _quiet(cmd_init, cfg3, _ns("both", "density,motion"))
+    assert code is None, out
+    bd = folder(cfg3, "both")
+    bdata = read_json(bd)
+    assert bdata["axes"] == ["density", "motion"], bdata["axes"]
+    assert all(x["axes"] == {"density": "", "motion": "", "easing": ""} for x in bdata["directions"]), bdata["directions"]
+    assert t(cfg3, "explore.briefAxes", axes="Density, Motion, Easing") in (bd / "brief.md").read_text(encoding="utf-8")
+    bdata = _fill(bd, {"a": {"density": "compact", "motion": "--a-duration-fast", "easing": "--a-ease-out"},
+                       "b": {"density": "compact", "motion": "--a-duration-slow", "easing": ""}})
+    assert check_errors(cfg3, bd, bdata)[0] == [], "easing is optional next to a duration token"
+    bdata = _fill(bd, {"b": {"easing": "ease-in"}})
+    errs = check_errors(cfg3, bd, bdata)[0]
+    assert errs == ["direction b: easing 'ease-in' is not a DS easing token (tokens.roles.easing: --a-ease-out, --a-ease-standard)"], errs
+    bdata = _fill(bd, {"b": {"easing": "--a-ease-standard"}})
+    assert check_errors(cfg3, bd, bdata)[0] == []
+    page = compare_page(cfg3, bdata)
+    assert "Motion: --a-duration-fast" in page and "Easing: --a-ease-out" in page and "Easing: --a-ease-standard" in page, page[-2500:]
+    old = json.loads(json.dumps(bdata))   # an older directions.json: no easing key at all
+    for x in old["directions"]:
+        x["axes"].pop("easing")
+    assert check_errors(cfg3, bd, old)[0] == [], "a file without the easing key still passes"
+    assert "Easing" not in compare_page(cfg3, old)
+    # motion axis, easing-only DS: the easing value alone
+    d4, cfg4 = _fixture(duration=False, easing=True)
+    opts4 = axis_options(cfg4)
+    assert opts4["motion"] == [] and opts4["easing"] == ["--a-ease-out", "--a-ease-standard"], opts4
+    code, out = _quiet(cmd_init, cfg4, _ns("ease", "motion"))
+    assert code is None, out
+    ed = folder(cfg4, "ease")
+    edata = read_json(ed)
+    assert all(x["axes"] == {"easing": ""} for x in edata["directions"]), edata["directions"]
+    assert t(cfg4, "explore.briefAxes", axes="Easing") in (ed / "brief.md").read_text(encoding="utf-8")
+    errs = check_errors(cfg4, ed, edata)[0]
+    assert any("axis motion is empty (choose an easing from" in x for x in errs), errs
+    edata = _fill(ed, {"a": {"easing": "--a-ease-out"}, "b": {"easing": "--a-ease-standard"}})
+    assert check_errors(cfg4, ed, edata)[0] == []
+    page = compare_page(cfg4, edata)
+    assert "Easing: --a-ease-out" in page and "Motion:" not in page, page[-2500:]
+    edata = _fill(ed, {"b": {"easing": "--a-duration-fast"}})
+    assert check_errors(cfg4, ed, edata)[0], "a duration token is not an easing token"
+    edata["directions"][0]["axes"]["motion"] = "--a-duration-fast"   # no duration role: a duration value is no value
+    assert any("not a DS duration token" in x for x in check_errors(cfg4, ed, edata)[0])
     # init --axes: an unknown axis stops with ERROR naming it, nothing written
     code, out = _quiet(cmd_init, cfg, _ns("bad", "density,bogus"))
     assert code == 1 and out.startswith("ERROR:") and "bogus" in out, out
     assert not folder(cfg, "bad", must_exist=False).exists()
     code, out = _quiet(cmd_init, cfg2, _ns("nomotion", "motion"))
-    assert code == 1 and out.startswith("ERROR:") and "tokens.roles.duration" in out, out
+    assert code == 1 and out.startswith("ERROR:") and "tokens.roles.duration" in out and "tokens.roles.easing" in out, out
     assert not folder(cfg2, "nomotion", must_exist=False).exists()
     # init --axes density,layout: top-level axes, one empty value per direction, a brief line naming the axes
     code, out = _quiet(cmd_init, cfg, _ns("ax", " density , layout,density"))
@@ -651,11 +761,13 @@ def selftest():
     en = json.loads((KIT / "locales" / "en" / "explore.json").read_text(encoding="utf-8"))
     vi = json.loads((KIT / "locales" / "vi" / "explore.json").read_text(encoding="utf-8"))
     assert set(en) == set(vi), set(en) ^ set(vi)
-    for k in ("explore.axes", "explore.briefAxes", "explore.axis.density", "explore.axis.layout", "explore.axis.motion"):
+    for k in ("explore.axes", "explore.briefAxes", "explore.axis.density", "explore.axis.layout", "explore.axis.motion",
+              "explore.axis.easing"):
         assert k in en and en[k] != vi[k], k
     assert "{axes}" in en["explore.briefTemplate"] and "{axes}" in vi["explore.briefTemplate"]
     shutil.rmtree(d, ignore_errors=True)
-    shutil.rmtree(d2, ignore_errors=True)
+    for x in (d2, d3, d4):
+        shutil.rmtree(x, ignore_errors=True)
     print("explore.py selftest OK")
 
 

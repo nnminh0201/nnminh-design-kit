@@ -1627,6 +1627,78 @@ def main():
     cmp_html = (exd / "compare.html").read_text()
     check("Density: %s" % dens[-1] in cmp_html and "Density: %s" % dens[0] in cmp_html and "Axes of difference" in cmp_html,
           "explore compare: axis: value under each direction", cmp_html[-2500:])
+    # motion axis: duration tokens and easing tokens of the DS (tokens.roles.duration / easing), DS values only
+    bundle = d / "ds/acme" / json.loads(dsj_p.read_text())["css"]["bundle"]
+    keep_css = bundle.read_text()
+    tok_css = ":root{--e2e-dur-fast:120ms;--e2e-dur-slow:300ms;--e2e-ease-out:cubic-bezier(0,0,.2,1);--e2e-ease-std:cubic-bezier(.4,0,.2,1)}\n"
+    write(bundle, keep_css + tok_css)
+
+    def motion_roles(**roles):
+        r = dict(json.loads(keep_ds)["tokens"]["roles"])
+        r.pop("duration", None)
+        r.pop("easing", None)
+        r.update(roles)
+        write(dsj_p, json.dumps(dict(json.loads(keep_ds), tokens=dict(json.loads(keep_ds)["tokens"], roles=r))))
+
+    def motion_run(slug, expect=0):
+        return run([PY, EX, "init", slug, "--title", "Triage", "--directions", "2", "--app", "acme-web", "--axes", "motion"], d, expect=expect)
+
+    def motion_fill(slug, vals):
+        pj = d / "docs/explorations" / slug / "directions.json"
+        mj = json.loads(pj.read_text())
+        for x, name, v in zip(mj["directions"], ("Grouped list", "Board"), vals):
+            x.update(name=name, summary="One idea.", pros=["fast"], cons=["dense"], effort="S")
+            x["axes"] = dict(v)
+        write(pj, json.dumps(mj, indent=2))
+        return mj, pj
+    motion_roles()
+    out = motion_run("e2e-m-none", expect=1)
+    check(out.startswith("ERROR:") and "tokens.roles.duration" in out and "tokens.roles.easing" in out
+          and not (d / "docs/explorations/e2e-m-none").exists(), "explore init --axes motion: no duration and no easing role is an ERROR, nothing written", out)
+    motion_roles(duration="--e2e-dur-")
+    motion_run("e2e-m-dur")
+    mj, pj = motion_fill("e2e-m-dur", [{"motion": "--e2e-dur-fast"}, {"motion": "--e2e-dur-slow"}])
+    mj2 = json.loads((d / "docs/explorations/e2e-m-dur/directions.json").read_text())
+    check(all(list(x["axes"]) == ["motion"] for x in mj2["directions"]) and "Easing" not in (d / "docs/explorations/e2e-m-dur/brief.md").read_text(),
+          "explore motion axis, duration-only DS: one duration value per direction, no easing key", json.dumps(mj2["directions"]))
+    out = run([PY, EX, "check", "e2e-m-dur"], d, expect=0)
+    check("Exploration OK" in out, "explore check: duration-only DS, duration values pass", out)
+    motion_roles(easing="--e2e-ease-")
+    motion_run("e2e-m-ease")
+    mj = json.loads((d / "docs/explorations/e2e-m-ease/directions.json").read_text())
+    check(all(x["axes"] == {"easing": ""} for x in mj["directions"]), "explore motion axis, easing-only DS: the easing value alone", json.dumps(mj["directions"]))
+    mj, pj = motion_fill("e2e-m-ease", [{"easing": "--e2e-ease-out"}, {"easing": "--e2e-ease-std"}])
+    out = run([PY, EX, "check", "e2e-m-ease"], d)
+    check("Exploration OK" in out, "explore check: easing-only DS, easing values pass", out)
+    run([PY, EX, "compare", "e2e-m-ease"], d)
+    cmp_html = (d / "docs/explorations/e2e-m-ease/compare.html").read_text()
+    check("Easing: --e2e-ease-out" in cmp_html and "Easing: --e2e-ease-std" in cmp_html and "Motion:" not in cmp_html,
+          "explore compare: easing-only value shown", cmp_html[-2000:])
+    motion_roles(duration="--e2e-dur-", easing="--e2e-ease-")
+    motion_run("e2e-m-both")
+    mj = json.loads((d / "docs/explorations/e2e-m-both/directions.json").read_text())
+    check(all(x["axes"] == {"motion": "", "easing": ""} for x in mj["directions"])
+          and "Motion, Easing" in (d / "docs/explorations/e2e-m-both/brief.md").read_text(),
+          "explore motion axis, DS with both roles: duration and easing per direction, both named in brief.md", json.dumps(mj["directions"]))
+    mj, pj = motion_fill("e2e-m-both", [{"motion": "--e2e-dur-fast", "easing": "--e2e-ease-out"},
+                                        {"motion": "--e2e-dur-slow", "easing": "<b>spring</b>"}])
+    out = run([PY, EX, "check", "e2e-m-both"], d, expect=1)
+    check("ERROR: direction b: easing '<b>spring</b>' is not a DS easing token" in out, "explore check: an easing value the DS does not offer is an error", out)
+    mj["directions"][1]["axes"]["easing"] = "--e2e-ease-std"
+    write(pj, json.dumps(mj, indent=2))
+    out = run([PY, EX, "check", "e2e-m-both"], d)
+    check("Exploration OK" in out, "explore check: duration and easing from the DS pass", out)
+    run([PY, EX, "compare", "e2e-m-both"], d)
+    cmp_html = (d / "docs/explorations/e2e-m-both/compare.html").read_text()
+    check("Motion: --e2e-dur-fast" in cmp_html and "Easing: --e2e-ease-out" in cmp_html and "Easing: --e2e-ease-std" in cmp_html,
+          "explore compare: duration and easing under each direction", cmp_html[-2000:])
+    for x in mj["directions"]:
+        x["axes"].pop("easing")   # an older directions.json: no easing key
+    write(pj, json.dumps(mj, indent=2))
+    out = run([PY, EX, "check", "e2e-m-both"], d)
+    check("Exploration OK" in out, "explore check: a directions.json without the easing key still passes", out)
+    write(bundle, keep_css)
+    write(dsj_p, keep_ds)
     shutil.rmtree(d / "docs/explorations")
 
     write(catmd, keep_cat)

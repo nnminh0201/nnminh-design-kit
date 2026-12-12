@@ -34,5 +34,6 @@
   "explore.axes": "Axes of difference",
   "explore.axis.density": "Density",
   "explore.axis.layout": "Layout",
-  "explore.axis.motion": "Motion"
+  "explore.axis.motion": "Motion",
+  "explore.axis.easing": "Easing"
 }

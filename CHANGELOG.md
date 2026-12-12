@@ -13,6 +13,7 @@ Added
 - `prototype` step 6b, craft pass: after step 6 passes, `validation.py craft` on the screens of the wave, then tier B and the slop table of `craft.md`, findings under "Craft" in the report. It edits nothing, runs unattended too, and does not loop; a `craft` failure makes tier A Can't tell and never stops the run. `prototype.craftPass: false` skips it, with one line in the report.
 - `design.py init` seeds five default `dos` marked `(observed: kit default)` (English and Vietnamese in `locales/*/context.json`). A fresh DESIGN.md therefore shows a NOTE "5 observed item(s)" in `design.py check` until they are confirmed or deleted.
 - `explore.py init --axes density,layout,motion` (any subset): each direction fills `axes` in `directions.json` with a DS density value, a catalogue page pattern or a duration token under `tokens.roles.duration`. `check` rejects a density or motion value the DS does not offer and warns about a layout outside the catalogue patterns; `compare.html` shows each `axis: value`. Axes add to the structural difference and never replace it.
+- The `motion` axis of `explore` covers duration and easing tokens: a direction carries a duration token (`tokens.roles.duration`) and, when the DS has `tokens.roles.easing`, an optional easing token under `easing` in `axes`; with easing tokens alone the easing value stands alone, and the axis is off (an `ERROR` at `init`) only when the DS has neither role. `check` rejects a value the DS does not offer; a `directions.json` without `easing` still passes.
 
 Not done on purpose
 - No new kit rule and no change of any `must` or `should` level.
@@ -21,7 +22,6 @@ Not done on purpose
 - Craft never edits the app and never proposes a colour, font, radius or value outside the DS; fixes are the user's pick, in a new `prototype` round.
 - `CR-08` and `CR-09` are read from the `validate` report, not measured twice.
 - The attributions to Wathan and Schoger (`CR-22`, `CR-23`, `CR-24`, `CR-27`, `CR-29`) follow the principle names of the design spec and are not checked against the article text.
-- The motion axis of `explore` offers duration tokens only; easing is left for later.
 - Figma input for the craft measure is a later PR (PR 2), and so is a Code Connect export (PR 3).
 
 Upgrade

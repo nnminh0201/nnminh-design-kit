@@ -40,7 +40,7 @@ Reason: an agent that builds the first idea turns a guess into a design decision
 - Each direction answers the same question with the same requirements. A direction that drops a requirement is not a direction; say so instead.
 - Prefer one direction that composes existing DS components only, so there is always a cheap option.
 - Name each direction by its idea ("Grouped list", "Board", "Focus mode"), not "Option 1".
-- Optional named axes of difference: `--axes density,layout,motion` (any subset) at `init`. **density** takes a value of `ds.json > theming.density.values`, **layout** a page pattern id from the catalogue (`catalog.py patterns`), **motion** a duration token under `tokens.roles.duration` (no motion tokens in the DS: the axis is off). Fill `axes` of every direction in `directions.json`; `check` rejects a density or motion value the DS does not offer and warns about a layout outside the catalogue patterns. Axes add to the structural difference and never replace it: two directions that differ only on axes are one direction.
+- Optional named axes of difference: `--axes density,layout,motion` (any subset) at `init`. **density** takes a value of `ds.json > theming.density.values`, **layout** a page pattern id from the catalogue (`catalog.py patterns`), **motion** covers duration and easing: a duration token under `tokens.roles.duration` (key `motion`) and, when the DS has `tokens.roles.easing`, an easing token of the DS (key `easing`, optional next to a duration; with easing tokens alone it is the only value); never a duration or curve of your own, and no tokens of either role in the DS means the axis is off. Fill `axes` of every direction in `directions.json`; `check` rejects a density, duration or easing value the DS does not offer and warns about a layout outside the catalogue patterns. Axes add to the structural difference and never replace it: two directions that differ only on axes are one direction.
 
 ## Step 3. Build each direction page
 
@@ -84,7 +84,7 @@ Report: exploration path, the question, directions with one line each, the decis
 - Never present a direction as chosen, approved or "recommended by the team" unless the user said so.
 - Never delete rejected directions; their reasons are part of the record.
 - Never copy visual style from reference images; directions differ in structure and behaviour, not style.
-- Axes of difference add to the structural difference and never replace it. An axis value is a DS value (a density value, a page pattern, a duration token), never a new colour, font, radius or other value.
+- Axes of difference add to the structural difference and never replace it. An axis value is a DS value (a density value, a page pattern, a duration or easing token), never a new colour, font, radius or other value.
 
 ## Record the wave
 Handed a wave id (by `brief` or `define`), or when `python3 <kit>/scripts/waves.py which explore` prints one wave id (several plans in flight: add `--plan <file>` when `next` or `define` named one, else `--app <id>`): say in one line which wave you record, and when the work is done and the user accepted it run `python3 <kit>/scripts/waves.py done <wave> explore`. Several ids printed: ask the user once which wave. No waves file or no answer: write nothing and never create a waves file.
