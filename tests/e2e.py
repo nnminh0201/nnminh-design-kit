@@ -1172,6 +1172,32 @@ def main():
                   "validation.py craft: an empty page (only hidden content) is N/A, never Pass", json.dumps(cjson["rows"]))
             out = run(CR + ["--screens", "S99"], d, expect=1)
             check("ERROR" in out and "S99" in out, "validation.py craft --screens: an id that is not in the plan stops with an ERROR line", out)
+            # CR-03 in a padded card: centring is measured against the content box, so full-width children are edges
+            card = ("<!doctype html><html lang=\"en\"><head><title>cards</title><style>\n"
+                    "body{margin:0;font-family:sans-serif;font-size:16px} .card{padding:16px 24px;border:3px solid #ccc;margin:0}"
+                    " .card>*{margin:0}</style></head><body><main>%s</main></body></html>\n")
+            drift = ("<div id=\"drift\" class=\"card\"><div>Order 10482</div><div>Two items</div>"
+                     "<div style=\"margin-left:6px\">Placed 12 Dec 2026</div><div>Total 40</div></div>")
+            even = "<div id=\"even\" class=\"card\"><div>Order 10483</div><div>One item</div><div>Total 12</div></div>"
+            cent = ("<div id=\"cent\" class=\"card\"><div>Order 10484</div><div>Three items</div>"
+                    "<div style=\"width:200px;margin:0 auto\">Centred block</div><div style=\"text-align:center\">Centred text</div></div>")
+            write(cf / "drift.html", card % drift)
+            write(cf / "even.html", card % (even + cent))
+            write(cdir / "plan.json", json.dumps({"url": base3 + "drift.html", "screens": [{"id": "S01", "route": ""}]}))
+            out = run(CR, d)
+            cjson = json.loads(sorted(cdir.glob("craft/*/craft.json"))[-1].read_text())
+            r3 = [r for r in cjson["rows"] if r["code"] == "CR-03"][0]
+            check(r3["status"] in ("Partly", "Missing") and any("drift" in pl and "6 px" in pl for pl in r3["places"]),
+                  "validate.js --craft: a 6 px left-edge drift inside a padded card fails CR-03", json.dumps(cjson)[:3000])
+            write(cdir / "plan.json", json.dumps({"url": base3 + "even.html", "screens": [{"id": "S01", "route": ""}]}))
+            out = run(CR, d)
+            cjson = json.loads(sorted(cdir.glob("craft/*/craft.json"))[-1].read_text())
+            r3 = [r for r in cjson["rows"] if r["code"] == "CR-03"][0]
+            cols = {c["sel"]: c["lefts"] for v in cjson["views"] for r in v["regions"] for c in r.get("columns", [])}
+            ccols = [lf for sel, lf in cols.items() if "cent" in sel]
+            check(r3["status"] == "Pass" and any("even" in s for s in cols) and len(ccols) == 1 and len(ccols[0]) == 3,
+                  "validate.js --craft: an aligned padded card passes CR-03; a centred block in a padded card is no edge",
+                  json.dumps(cjson)[:3000])
         finally:
             srv3.shutdown()
 

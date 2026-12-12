@@ -519,11 +519,14 @@ async function craftFacts(page, roles, regions) {
         }
         for (const p of ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius'])
           if (/px/.test(s[p]) && !/%/.test(s[p])) keep('radius', parseFloat(s[p]) || 0, el);
-        // left edges of the blocks stacked in this parent; a block centred in the parent is not an edge
+        // left edges of the blocks stacked in this parent; a block centred in the parent is not an edge. Centred means
+        // centred in the content box (inside border and padding): in a padded card a full-width child is an edge too
         const kids = stacked(el);
         if (kids.length >= 2) {
-          const pb = el.getBoundingClientRect(), mid = pb.left + pb.width / 2;
-          const lefts = kids.filter(x => Math.abs(x.b.left + x.b.width / 2 - mid) > 1 || Math.abs(x.b.width - pb.width) < 1).map(x => r1(x.b.left - pb.left));
+          const pb = el.getBoundingClientRect();
+          const cl = pb.left + el.clientLeft + (parseFloat(s.paddingLeft) || 0);
+          const cw = el.clientWidth - (parseFloat(s.paddingLeft) || 0) - (parseFloat(s.paddingRight) || 0), mid = cl + cw / 2;
+          const lefts = kids.filter(x => Math.abs(x.b.left + x.b.width / 2 - mid) > 1 || Math.abs(x.b.width - cw) < 1).map(x => r1(x.b.left - pb.left));
           if (lefts.length >= 2) f.columns.push({ sel: label(el), lefts });
         }
         // headings: space above (to the block before) and below (to the block after), both shown siblings in the flow
