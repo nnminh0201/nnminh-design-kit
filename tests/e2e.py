@@ -310,8 +310,8 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.23.0"] * 3 and "## 0.23.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.23.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.23.1"] * 3 and "## 0.23.1" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.23.1 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     shutil.rmtree(d / ".claude")
 
     # wave status file and the next step (waves.py, kitconf.py next, brief.skip)
@@ -475,6 +475,9 @@ def main():
     check("| styling | 1 |" in out and "acme-mobile" in out, "rules coverage", out)
     out = run(R + ["conflicts"], d)
     check("Rules OK" in out, "rules conflicts: clean registry", out)
+    out = run(R + ["show", "CNT-901"], d)
+    check("never by value" in out and "clarified · kit 0.23.1" in out and "Severity: Must" in out and "stays layout only" in out,
+          "CNT-901: Figma frame of the project's DS (by name, never by value), clarified line in the history, still must", out)
     write(d / "rules/styling/STY-099-broken.md", "---\nid: STY-099\ntitle: Broken\ncategory: styling\nlayer: project\nseverity: must\n"
           "status: superseded\nsince: 2026-01-01\ndecision: D-009\nskills: [nope]\n---\nx\n")
     out = run(R + ["conflicts"], d, expect=1)

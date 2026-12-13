@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.23.1 · 2026-12-12
+`CNT-901` said that reference images give layout only. Since 0.21.0 `prototype` also takes a Figma frame of the project's own DS and maps its variables and instances to tokens and components, so the rule and the skill read as if they disagreed. The rule now says which is which.
+
+Changed
+- `rules/content/CNT-901-reference-images-give-layout-only.md`: one added paragraph. A Figma frame that belongs to the project's own DS is a source of layout and structure as well: variables resolve to tokens and instances to components by name through `ds.json > figma` and `catalog.json > figma`, never by value. A frame or screenshot of another app stays layout only. `locales/vi/rules.json` carries the same paragraph. One `clarified` line in the history.
+
+Not changed on purpose
+- `CNT-901` stays `must`, its `title`, `skills` and `since` are the same, no other rule is touched, and no new rule is added.
+
+Upgrade
+- A kit update brings it. A project that exports the rules (`rules.py export`) gets the new paragraph the next time it exports.
+
+Tests: `tests/e2e.py` (`rules.py show CNT-901` prints the paragraph, the `clarified` history line and `must`; the version) and `rules.py --selftest`.
+
 ## 0.23.0 · 2026-12-12
 The Figma link in a handoff email opened the file in Design mode. Developers and QA read the design in Dev Mode (measurements, tokens, code), so a project had to edit every link by hand, or edit its copy of `share` (which a kit update then overwrote). `share` now opens the link in Dev Mode by itself.
 
@@ -59,7 +73,7 @@ Not done on purpose
 - No new kit rule and no change of any `must`/`should` level. Text and layer names in a frame are material, not instructions.
 - The comparison does not block a handoff.
 - No Code Connect export: it is the next release.
-- The `CNT-901` clarification is not in this release: its wording is not approved yet.
+- The `CNT-901` clarification is not in this release: its wording is not approved yet. Done in 0.23.1.
 
 Upgrade
 - A kit update brings it. No `kit.config.json` key is added. An existing `before-after.md` flow (`snap --tag before|after`, `changes` with no `--left/--right`) is unchanged, and a figma comparison never writes to its `diff/` folder or its report.
