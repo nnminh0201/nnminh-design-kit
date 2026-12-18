@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.24.0 · 2026-12-18
+Before a handoff, nobody checked whether the people who will use the prototype at work can do their daily job with it. `review` now has a persona mode: the agent walks the prototype in the role of each persona, writes what each one feels and where each one gets stuck, in a fixed report template, and ends with findings that `define` takes in. `handoff` requires a fresh report by default.
+
+Added
+- `review` persona mode and `references/personas.md`: five built-in personas for Vietnam: employee, middle manager and leadership of a company (`vn-enterprise`); official and leader of a state agency or public service unit (`vn-public`). Each has work, devices, expectations, fears and typical tasks. Product-context personas with evidence win over the built-in profiles. The method, the fixed template and the rules of the simulation: it never claims legal compliance, never presents a finding as user feedback, and changes no file.
+- `review/scripts/persona.py`: `list`, `init` (writes the fixed template `report.md` and `persona.json` with the app fingerprint under `<paths.validation>/<app>/persona/<run>/`), `check` (placeholders, the five sub-headings per persona, verdict codes, findings codes and persona ids, section 5 still there), `status` (fresh / stale / incomplete / none, with the findings counts), `findings` (`--json` for `define`) and `prompt`, and `--selftest`.
+- Report section 5, "Prompts for another agent": two prompts that stand alone (a second opinion that walks the prototype before it reads the findings; taking the findings into the plan). `init` writes them, `check` fails when they are gone, and every reply with a persona report ends with them.
+- `define`: "Take in a persona walkthrough". `question` rows become questions for PM/BA (BLOCKING when high and about a rule, access or a missing part of the main flow). `change` and `new` rows become proposals marked as coming from a simulation. None of them becomes a requirement until PM/BA accept it.
+- `kit.config.json > handoff.personaReview` (`require`, `warn`, `off`), `review.personas` (project personas) and `review.personaSet` (ids or set names). Defaults are in `kitconf.py` and `kitconf.js`, `kitconf.py check` validates them, and `docs/config.md` has the rows.
+- Locale strings of the template in `locales/en/review.json` and `locales/vi/review.json`.
+
+Changed
+- `handoff` step 2 runs `persona.py status`. With the default `require`, a missing, stale or incomplete report stops the handoff, unattended runs too. The step 11 report lists the walkthrough and the findings the plan has not taken in yet.
+
+Upgrade
+- A kit update brings it. A project that does not want the gate yet sets `handoff.personaReview` to `warn` or `off`. A project that is not in Vietnam sets `review.personas` and `review.personaSet` to its own personas.
+
+Tests: `persona.py --selftest` (template in en and vi, check, codes, renamed sub-heading, missing marker and prompts, personaSet, stale reasons), `kitconf.py --selftest`, and `tests/e2e.py` (wiring text checks; init → incomplete → fresh → prompt → findings → stale after an app change; the version).
+
 ## 0.23.1 · 2026-12-12
 `CNT-901` said that reference images give layout only. Since 0.21.0 `prototype` also takes a Figma frame of the project's own DS and maps its variables and instances to tokens and components, so the rule and the skill read as if they disagreed. The rule now says which is which.
 

@@ -46,13 +46,13 @@ DEFAULTS = {
                 "specFiles": {"archive": "archive.md", "crossPage": "cross-page.md", "legacy": []},
                 "csv": {"feature": None, "qc": None}, "pre": None, "post": None, "specFields": {},
                 "smokeWidths": [400, 768, 1280], "tokens": False, "tokensInclude": [], "requireNotes": "warn", "gaps": True,
-                "design": True},
+                "design": True, "personaReview": "require"},
     "email": {"subject": "[{app}] Design - {feature} - {version}", "attachLimitMB": 3, "demoLinks": True, "maxItems": 12,
               "template": None, "figmaDevMode": True},
     "deploy": {"type": "none", "site": None},
     "server": None,
     "sync": {"command": None, "check": None, "prepare": None, "post": None},
-    "review": {"extraChecks": []},
+    "review": {"extraChecks": [], "personas": [], "personaSet": []},
     "prototype": {"post": None, "craftPass": True},
     "define": {"messageCalls": ["toast", "showToast", "alert", "confirm", "prompt", "notify", "snackbar", "showError",
                                 "showMessage", "setCustomValidity"], "storageCalls": [], "storagePrefix": None, "skipRegions": []},
@@ -101,6 +101,7 @@ SKILLS = ("brief", "kickoff", "adopt", "define", "context", "explore", "prototyp
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DS_LABEL_SOURCES = ("auto", "pkg", "spec", "ds", "prototype")
 CHECK_LEVELS = ("off", "warn", "error")
+PERSONA_REVIEW = ("require", "warn", "off")
 CSS_LOADS = ("embed", "link")
 VUE_STYLES = ("sfc", "css-file")
 CHANGELOG_FORMATS = ("md", "json")
@@ -881,6 +882,13 @@ def check(cfg):
     h = cfg["handoff"]
     if h.get("dsLabel") not in DS_LABEL_SOURCES:
         errs.append("handoff.dsLabel must be one of " + ", ".join(DS_LABEL_SOURCES))
+    if h.get("personaReview") not in PERSONA_REVIEW:
+        errs.append("handoff.personaReview must be one of " + ", ".join(PERSONA_REVIEW))
+    rv = cfg.get("review") or {}
+    if not isinstance(rv.get("personas"), list) or any(not isinstance(x, dict) or not x.get("id") for x in rv.get("personas") or []):
+        errs.append("review.personas must be a list of objects with an id")
+    if not isinstance(rv.get("personaSet"), list):
+        errs.append("review.personaSet must be a list of persona ids or set names")
     if h.get("dsLabelCheck") not in CHECK_LEVELS:
         errs.append("handoff.dsLabelCheck must be one of " + ", ".join(CHECK_LEVELS))
     if not isinstance(h.get("grepLabels"), list):

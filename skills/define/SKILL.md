@@ -23,7 +23,7 @@ Read first: `kit.config.json` (load with `python3 <kit>/scripts/kitconf.py`; `<k
 Ask only for what is missing, all in one round:
 
 1. **Target app:** an entry of `kit.config.json > apps`, or a new app.
-2. **Source and owner:** PM or BA; where the document, ticket or notes are; version or date. Several sources → which one wins on conflict. The source can be **an existing running page** (porting it to another stack or app): then its code holds the business rules, and the owner decides only what may change.
+2. **Source and owner:** PM or BA; where the document, ticket or notes are; version or date. Several sources → which one wins on conflict. The source can be **an existing running page** (porting it to another stack or app): then its code holds the business rules, and the owner decides only what may change. It can also be **a persona walkthrough report** (`review` persona mode): see "Take in a persona walkthrough" below.
 3. **Goal of the prototype:** who sees the demo, what it must prove (flow, idea, developer handoff). This sets the level of detail.
 4. **Constraints:** deadline, waves that must come first, parts that must not change.
 
@@ -157,6 +157,18 @@ The requirement is "the same page, built another way" (another stack, another ap
 
 The kit has no parity runner: the check is done with `validate` flows on both pages (`prototype` step 6).
 
+## Take in a persona walkthrough
+
+The report of `review` persona mode (`<paths.validation>/<app>/persona/<run>/report.md`, fixed template) holds simulated findings: what an employee, a manager, a leader, an official or an agency leader would struggle with. It is not stakeholder input.
+
+1. `python3 <kit>/skills/review/scripts/persona.py status --app <app>`: `stale` → say the prototype changed since the walkthrough and ask whether to use it anyway. Then `persona.py findings --app <app> --json`.
+2. Per row, by `For define`:
+   - `question` → a row in the question table (step 3), source `persona <run> P<nn>`. Level: BLOCKING when severity is `high` and the kind is `regulation`, `access` or `missing` on the main flow; else NON-BLOCKING with a temporary assumption. Never answer it yourself.
+   - `change` → under "Update a plan": the unit it touches, the change proposed, marked "proposal from a simulated persona walkthrough, awaiting PM/BA". The unit's verbatim text stays as it is.
+   - `new` → a proposed unit with a temporary code (`RP01`…), type from the kind, source `persona <run> P<nn>`, status "waiting for answer" in the traceability matrix. It enters a wave only after PM/BA accept it.
+3. Rows of kind `regulation`: never claim the law says it; the question asks BA to confirm against the real text.
+4. Show the result in one table: `P-id | personas | becomes (question / change / new unit) | id in the plan | level`, then the impact on screens and waves. Change the plan only after the user approves (step 9), and record accepted ones as `proposed` decisions when the project has a decision log.
+
 ## Update a plan (requirements changed)
 
 - Read the old plan and the new source. Diff table: units **added / changed / removed**, matched by code, old and new verbatim side by side.
@@ -173,6 +185,7 @@ Plan path; units by type; parity checklist rows (porting only: completed / "not 
 - Never build UI and never edit apps or the DS profile. Build only after the plan is approved.
 - Keep PM/BA text verbatim; your interpretation is separate and marked.
 - Never invent requirements, business rules, numbers, effort estimates or stakeholder feedback. Unsure → a question, never a hidden assumption.
+- A persona walkthrough is simulated: its findings become questions and proposals, never requirements, until PM/BA accept them.
 - Never decide for PM/BA. Propose and say it is a proposal.
 - Never decide new components; leave that to the gate in `prototype`.
 - Never create page files, folders or routes. Announce proposed pages; record the user's choice in the plan for the gate in `prototype`.
