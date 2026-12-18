@@ -39,6 +39,7 @@ SELFTESTS = [
     [PY, S / "wireflow/scripts/demo_links.py", "--selftest"],
     [PY, S / "wireflow/scripts/figma_wireflow.py", "--selftest"],
     [PY, S / "validate/scripts/validation.py", "--selftest"],
+    [PY, S / "review/scripts/persona.py", "--selftest"],
     [PY, S / "sync/scripts/sync_ds.py", "--selftest"],
     [PY, S / "kickoff/scripts/claude_settings.py", "--selftest"],
     [PY, S / "contribute/scripts/registry.py", "--selftest"],
@@ -204,6 +205,22 @@ def prototype_craft_text_checks():
           "prototype SKILL.md: step 7 report lists the Craft findings and the path of craft.md")
 
 
+def persona_text_checks():
+    """Persona mode of review: wiring in review, handoff, define and the reference (no browser)."""
+    rv, ho, df = ((S / n / "SKILL.md").read_text(encoding="utf-8") for n in ("review", "handoff", "define"))
+    pm = (S / "review/references/personas.md").read_text(encoding="utf-8")
+    check("references/personas.md" in rv and "| **Persona** |" in rv and "persona.py prompt" in rv,
+          "review SKILL.md: persona mode row, reference and the prompts")
+    s2 = ho.split("## Step 2.", 1)[1].split("## Step 3.", 1)[0]
+    check("handoff.personaReview" in s2 and "persona.py status" in s2 and "`require`" in s2 and "Unattended runs stop" in s2,
+          "handoff SKILL.md: step 2 gates on persona.py status (require by default)")
+    check("## Take in a persona walkthrough" in df and "persona.py findings" in df and "never requirements" in df,
+          "define SKILL.md: takes in persona findings as questions and proposals")
+    check(all(("`%s`" % p) in pm for p in ("vn-biz-staff", "vn-biz-manager", "vn-biz-leader", "vn-gov-officer", "vn-gov-leader"))
+          and "## 3. Report template (fixed)" in pm and "Never claim legal compliance" in pm,
+          "personas.md: five built-in personas, the fixed template, no legal claims")
+
+
 def main():
     keep, browser = "--keep" in sys.argv, "--no-browser" not in sys.argv
     launches = None
@@ -225,7 +242,7 @@ def main():
               [PY, S / "context/scripts/decisions.py", "--help"],
               [PY, S / "document/scripts/catalog.py", "--help"], [PY, S / "verify/scripts/verify.py", "--help"],
               [PY, S / "define/scripts/extract_rules.py", "--help"], [PY, KIT / "scripts/waves.py", "--help"],
-              [PY, S / "explore/scripts/explore.py", "--help"]):
+              [PY, S / "explore/scripts/explore.py", "--help"], [PY, S / "review/scripts/persona.py", "--help"]):
         run(c, KIT)
     check(True, "--help of every changed script")
     for sk in sorted(x for x in (KIT / "skills").iterdir() if (x / "SKILL.md").is_file()):
@@ -249,6 +266,7 @@ def main():
     craft_text_checks()
     critique_craft_text_checks()
     prototype_craft_text_checks()
+    persona_text_checks()
 
     d = Path(tempfile.mkdtemp(prefix="kit-e2e-"))
     print("project:", d)
@@ -310,9 +328,36 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.23.1"] * 3 and "## 0.23.1" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.23.1 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.24.0"] * 3 and "## 0.24.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.24.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     shutil.rmtree(d / ".claude")
+
+    # persona walkthrough: fixed template, check, status, findings, prompt; stale after an app change
+    stage("persona walkthrough")
+    P = [PY, S / "review/scripts/persona.py"]
+    run(P + ["status", "--app", "acme-web"], d, expect=1)
+    out = run(P + ["init", "--app", "acme-web", "--scope", "Tasks"], d)
+    rep = sorted(d.glob("docs/validation/acme-web/persona/*/report.md"))[-1]
+    check("5 personas" in out and "<!-- persona-report v1 -->" in rep.read_text(encoding="utf-8"), "persona.py init: fixed template, five personas", out)
+    out = run(P + ["check", "--app", "acme-web"], d, expect=1)
+    check(out.startswith("incomplete") and "placeholder" in out, "persona.py check: an unfilled template is incomplete", out)
+    txt = rep.read_text(encoding="utf-8").replace("| <!-- fill --> | <!-- fill --> |", "| effort | slow |").replace("<!-- fill -->", "Filled.")
+    hdr = "|---|---|---|---|---|---|---|---|\n"
+    txt = txt.replace(hdr, hdr + "| P01 | vn-gov-officer | S01 | regulation | No document number. | Ask BA. | high | question |\n")
+    write(rep, txt)
+    out = run(P + ["status", "--app", "acme-web"], d)
+    check(out.startswith("fresh") and "high 1" in out and "question 1" in out, "persona.py status: fresh and counts after filling", out)
+    out = run(P + ["prompt", "--app", "acme-web"], d)
+    check(out.count("```text") == 2 and rep.relative_to(d).as_posix() in out, "persona.py prompt: two prompts naming the report", out)
+    out = run(P + ["findings", "--app", "acme-web", "--json"], d)
+    check(json.loads(out)["findings"][0]["severity"] == "high", "persona.py findings --json", out)
+    app_html = sorted((d / "apps/acme-web").rglob("*.html"))[0]
+    keep_html = app_html.read_text(encoding="utf-8")
+    write(app_html, keep_html + "\n<!-- changed -->\n")
+    out = run(P + ["status", "--app", "acme-web"], d, expect=1)
+    check(out.startswith("stale") and "app files changed" in out, "persona.py status: stale after an app file changes", out)
+    write(app_html, keep_html)
+    shutil.rmtree(d / "docs/validation/acme-web/persona")
 
     # wave status file and the next step (waves.py, kitconf.py next, brief.skip)
     stage("waves and next")

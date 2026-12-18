@@ -49,8 +49,9 @@ Call a skill as `/kit:<skill>`. Claude also picks the right skill from a plain r
 3. `/kit:define`: turn PM or BA requirements into questions, delivery waves and a traceability matrix.
 4. `/kit:explore`: when a wave has an open design question, compare two to four directions and choose one.
 5. `/kit:prototype`: build the screens with DS components. Then `/kit:validate` checks them in the browser.
-6. `/kit:annotate`, `/kit:wireflow`, `/kit:handoff`, `/kit:share`: spec, Figma flow board, zip package, email draft.
-7. `/kit:verify`: compare the developers' build with the approved prototype.
+6. `/kit:review` (persona mode): walk the prototype as its users; `/kit:define` takes the findings in.
+7. `/kit:annotate`, `/kit:wireflow`, `/kit:handoff`, `/kit:share`: spec, Figma flow board, zip package, email draft.
+8. `/kit:verify`: compare the developers' build with the approved prototype.
 
 ## Skills
 
@@ -70,7 +71,7 @@ Call a skill as `/kit:<skill>`. Claude also picks the right skill from a plain r
 | `handoff` | Builds one zip for BA, QC and developers. `pkg.py relink` adds Figma links to a draft package; `pkg.py smoke` opens the unpacked package in Chromium. `pkg.py capture` takes screenshots only of the screens that changed. |
 | `share` | Drafts the handoff email. It never sends. |
 | `verify` | Compares the developers' build with the approved prototype. Each difference is a defect or an approved deviation. |
-| `review` | Two read-only modes: audits an app against the DS and proposes fixes, or critiques one screen or flow with a screen-type checklist and a craft checklist (hierarchy, spacing, alignment, typography inside the DS, partly measured in the browser by `validation.py craft`). |
+| `review` | Three read-only modes: audits an app against the DS and proposes fixes; critiques one screen or flow with a screen-type checklist and a craft checklist (hierarchy, spacing, alignment, typography inside the DS, partly measured in the browser by `validation.py craft`); or, before a handoff, walks the prototype as the people who will use it (employee, manager and leader of a Vietnamese company; official and leader of a Vietnamese state agency, or the project's own personas) and writes a fixed-template report: impressions, difficulties, findings for `define` and two ready-to-copy prompts for another agent. `handoff` requires a fresh report by default. |
 | `sync` | Brings a new DS version into the apps. |
 | `contribute` | Scores local components and proposes them to the DS, with two approval gates. |
 | `document` | Maintains DS tokens, components and documentation. |

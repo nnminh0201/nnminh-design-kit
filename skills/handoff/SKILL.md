@@ -56,6 +56,11 @@ Read results; never repeat a check another skill owns.
 - `python3 skills/validate/scripts/validation.py status --app <id>` prints `fresh` with Fail 0 (exit 0), and every "Needs a human" item of that report is answered. `stale` or `none` (exit 1) → run `validate`; Fail (exit 2) → fix the app; never package around it. (Page and console errors, overflow and accessibility are `validate`'s.)
 - `python3 skills/review/scripts/audit_app.py <app>` shows nothing new in the app (hard-coded values, the DS version label): read its summary, open the full report only when it shows a deviation.
 - List every local component (`kit.config.json > local.prefix`) so BA knows.
+- **Persona walkthrough** (`handoff.personaReview`, default `require`): `python3 skills/review/scripts/persona.py status --app <id>` prints `fresh` (exit 0) for a complete report about the app as it is now, with a scope that covers this package.
+  - `require`: `none`, `stale` or `incomplete` (exit 1) → stop and run `review` in persona mode on the package scope; then `define` takes in its findings; then come back. Unattended runs stop too.
+  - `warn`: same check; when not fresh, say so at the top of the report and go on.
+  - `off`: skip.
+  - Fresh: findings with `For define` that the plan has not taken in yet (`persona.py findings --app <id>`, compared with the plan's questions and units) go to the report under warnings, with the path of the persona report. Never answer them here.
 
 ## Step 3. Scope filter *(feature mode)*
 - Pick the spec units and screens of the feature. Drop demo-only parts (decorative header, entry points already in production) unless the user keeps them.
@@ -126,7 +131,7 @@ CSV files are UTF-8 with BOM (Excel).
 
 End the report with the next step after development: `verify` compares the developers' build with this prototype.
 
-Name and version, zip name and size before → after, mode and treatment, number of units, screens, flows and edges (unverified edges), features, test cases, style changes and the baseline used, unmatched items, out of scope, files removed, warnings (DS version mismatch, mock data, local components, items BA must confirm). Multi-page: pages kept and dropped, cross-page edges, size per part, how to open.
+Name and version, zip name and size before → after, mode and treatment, persona walkthrough (run, high/medium/low findings, ones not taken into the plan; or why it was skipped), number of units, screens, flows and edges (unverified edges), features, test cases, style changes and the baseline used, unmatched items, out of scope, files removed, warnings (DS version mismatch, mock data, local components, items BA must confirm). Multi-page: pages kept and dropped, cross-page edges, size per part, how to open.
 
 ## Rules
 - Never change, republish or move the source app.

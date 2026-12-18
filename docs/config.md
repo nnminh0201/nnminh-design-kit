@@ -130,6 +130,7 @@ Scripts find `kit.config.json` by walking up from the current directory. `script
 | `handoff.requireNotes` | `spec_md.py check` on a unit that has screens but no pinned element and no `anatomy/<unit>.md`: `off`, `warn`, `error` | `warn` | `handoff`, `annotate` |
 | `handoff.gaps` | write the template `gaps.md` (open questions from developers and their agents) into a package with a spec | `true` | `handoff` |
 | `handoff.design` | pack the confirmed sections of the project `DESIGN.md` into the package as `DESIGN.md` (token values resolved, reference screens as Figma links, no screen images); `AGENTS.md` then lists it as the last source. Skipped without the project file or a confirmed section | `true` | `handoff` |
+| `handoff.personaReview` | step 2 of `handoff` reads `persona.py status` (the persona walkthrough of `review`): `require` stops while the report is missing, stale or incomplete; `warn` says so and goes on; `off` skips | `require` | `handoff` |
 | `email.subject` | subject template | as above | `share` |
 | `email.attachLimitMB` | largest zip attached to a draft; bigger zips get a link instead | `3` (what mail connectors usually accept per call) | `share` |
 | `email.demoLinks` | `false`: the email has no demo, prototype or flow link at all | `true` | `share` |
@@ -178,6 +179,8 @@ A project that already has its own scripts for a step keeps them; the kit runs t
 | `local.fields` | field names of the registry | `{kit field: project field}`, e.g. `{"vs_ds": "compare", "removed_on": "dropped"}`. The kit reads and writes the project's names. Fields the kit does not know (demo, notes…) are always kept as they are. |
 | `server` | base URL of the project's static server for check commands | `null` = `http://localhost:8765`; env `KIT_SERVER` wins. Replaces `{server}` in `review.extraChecks` and rule `check` commands (`node a11y.js {server}/apps/{app}/`), so a check follows the port the server runs on. `kitconf.py check`: an `http(s)://host[:port]` URL or `null`. |
 | `review.extraChecks` | adds rows to the `review` report | `[{"name": "Flag ledger", "command": "python3 scripts/flags.py", "parse": "^flags:", "level": "deviation"}]`. Runs after `audit_app.py` in the project root; `{app}` (app id), `{path}` (app folder), `{platform}` (`apps[].platform`), `{stack}` or `{page}` (the page to open, from the project root: the app folder, or for a `page` app each host page, one run per page) = one run and one row per audited app, else one row in "Project checks". `{server}` = the static server's base URL (`server`, below). A row that did not run is **Skipped** with the reason (the server of its URL does not answer, exit 77 or a `SKIP: <reason>` line, command not found, a connection or missing-file error); the same command line runs once per audit. Result: exit code + the lines matching `parse` (the last line when none matches, or without `parse`). Pass = exit 0 and no matched line counts something (a number other than 0); else `level` (`deviation` by default, or `note`). A `page` app skips a command whose URL holds `{app}` (no such folder on the site; use `{page}`). `--no-extra` skips them. A rule with a `check` in the rules registry is the other way to add a row. |
+| `review.personas` | the project's own personas for the persona mode of `review`, added to the built-in ones | `[{"id": "clinic-nurse", "name": "Clinic nurse", "role": "…", "work": "…", "devices": "…", "expects": "…", "fears": "…", "tasks": ["…"], "widths": [1280, 390]}]`. Only `id` is required; `name` defaults to the id, `widths` to `[1280]`. `kitconf.py check`: a list of objects with an `id`. |
+| `review.personaSet` | which personas are in force: persona ids or set names (`vn-enterprise`, `vn-public`). Default `[]` = every built-in persona and every project persona. `persona.py list` prints the result. |
 | `handoff.pre`, `handoff.post` | runs around `pkg.py finalize` | See the table above. |
 
 ## `ds/<name>/ds.json`
@@ -309,6 +312,7 @@ A profile may live inside the project repository (recommended for a private DS) 
 | `apps/<app>/` | Prototypes | `kickoff`, `prototype` | `apps[].path` |
 | `docs/validation/<app>/` | Validation plan, runs, baseline screenshots | `validate` | `paths.validation` |
 | `docs/validation/<app>/craft/<date>/` | Craft measure: `craft.json` and `craft.md` (never a baseline) | `validate` (`validation.py craft`), run by `review` critique and `prototype` step 6b | `paths.validation` |
+| `docs/validation/<app>/persona/<run>/` | Persona walkthrough: `report.md` (fixed template, filled by the agent) and `persona.json` (personas, scope, app fingerprint) | `review` persona mode (`persona.py init`), read by `define` and `handoff` | `paths.validation` |
 | `docs/handover/` | Handoff packages | `handoff` | `handoff.dir` |
 | `docs/verify/<name>/` | Build-vs-design runs and accepted deviations | `verify` | `paths.verify` |
 
