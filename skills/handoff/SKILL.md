@@ -102,6 +102,7 @@ The package must have:
 3. **QC checklist** (`requirements/checklist-qc.csv`): one happy-path case per feature; one end-to-end case per wireflow flow plus each branch; edge and error cases for forms; (b) a toast case; (c) hidden-element, Tab, direct-route and shortcut cases; style cases for each "Style change". Multi-page adds cross-page cases: full flow across pages, reload mid-flow, **open the target page directly**, Back/Forward, unknown hash, shared data (theme, samples) in sync, opening over HTTP as README says. Each case names the start page and route. Derive only from spec and UI; never invent.
 
 4. **Decisions** (project with a decision log, see `context`): `decisions.py list` filtered to the feature scope (screens, R-ids, app). Copy the `approved`, `implemented` and `verified` ones into `spec/decisions.md` (id, title, status, who decided, why) so developers see the reason behind the design. Never include `proposed`, `rejected` or `observed` ones as decisions; list open `proposed` ones under open questions.
+5. **Modules** (project with a PBI folder `<paths.context>/pbi/<pbi>/`, see `context` "Two layers"): merge every line of its `delta.md` into the module files, each merged line citing "(PBI <pbi>, …)", then `pbi.py set <pbi> handed-off --version <version>` and `pbi.py merge <pbi> --by "<name>"`. Before sending, `pbi.py check --id <pbi> --strict` passes: a handed-off PBI whose delta is not in its modules is an ERROR. A line you are not sure belongs to the current state: ask, do not merge it silently.
 
 CSV files are UTF-8 with BOM (Excel).
 

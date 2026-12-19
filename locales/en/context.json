@@ -107,5 +107,19 @@
   "context.design.pack.sameFile": "{file} is the project DESIGN.md: pack writes a copy for a package, give another --out",
   "context.design.pack.foreign": "{file} exists and is not a copy written by design.py pack: not overwritten (move it aside or choose another --out)",
   "context.design.pack.mustNote": "These rules govern how the prototype was built. Whether a screen, state, message or behaviour exists still comes only from the spec, anatomy, prototype or gaps.md.",
-  "context.design.pack.observedItem": "DESIGN.md: section {sec}: observed item left out: {text}"
+  "context.design.pack.observedItem": "DESIGN.md: section {sec}: observed item left out: {text}",
+  "context.module.file": "# {title}\n\nThe current state of this module: true for the product today, not a change history. Every rule, flow and text ends with its source, e.g. (PBI <id>, D-012). New changes go through a PBI's `delta.md` and are merged here (`pbi.py merge`).\n\n<!-- fill: one paragraph. What this module does, for which persona (see personas.md). -->\n\n## Main screens\n\n<!-- fill: screen names, prototype routes, which screen is the entry point. -->\n\n## Standard flows\n\n<!-- fill: steps of the main and side flows; for a long flow point to the handoff package's flows.json. -->\n\n## Standing rules\n\n<!-- fill: rules in force, quoted or pointing to business-rules.md; every line has its source. -->\n\n## Terms\n\n<!-- fill: words this module shows on screen and what they mean. -->\n\n## PBIs that touched it\n\n<!-- pbi:start -->\n<!-- pbi:end -->\n",
+  "context.pbi.file.pbi": "# PBI {id} · {title}\n\n## Goal\n\n<!-- fill: one or two sentences. Which persona can do what thanks to this PBI. -->\n\n## Scope\n\n<!-- fill: in scope; out of scope. -->\n\n## Trace\n\nWritten by `pbi.py index`; do not edit by hand.\n\n<!-- trace:start -->\n<!-- trace:end -->\n",
+  "context.pbi.file.yeu-cau": "# Source requirements · PBI {id}\n\nThe PO's and BA's requirements, quoted word for word (typos included), each with its source and date. Your reading and the choices you made go into `decisions/`, not here.\n\n<!-- fill: > \"…\" (BA, spec document, 2026-01-01) -->\n",
+  "context.pbi.file.hoi-dap": "# Questions and answers · PBI {id}\n\nQuestions sent to the PO and BA and their answers, word for word. An answer that leads to a choice becomes a decision (`decisions.py add`); put its id in the last column.\n\n| # | Question | Asked | Answer (verbatim) | Date | Decision |\n|---|---|---|---|---|---|\n| Q01 | <!-- fill: question --> | | | | |\n",
+  "context.pbi.file.delta": "# Changes per module · PBI {id}\n\nWhat this PBI adds, changes or removes in each module. Each line starts with ADDED:, MODIFIED: or REMOVED: and names its source (FR, D-xxx). At handoff, merge every line into the module file, cite \"(PBI {id}, …)\" on the merged line, then run `pbi.py merge {id}`.\n",
+  "context.pbi.file.delta.module": "## {module}\n\n<!-- fill: - ADDED: … (FR-01) / - MODIFIED: … (D-012) / - REMOVED: … -->\n",
+  "context.pbi.index.title": "# PBIs",
+  "context.pbi.index.intro": "Written by `pbi.py index`. Status: active (in progress) → handed-off (handed off, delta waiting to merge) → merged (delta merged into its modules); dropped.",
+  "context.pbi.trace.decisions": "Decisions",
+  "context.pbi.trace.plans": "Plans",
+  "context.pbi.trace.handoff": "Handoff package",
+  "context.pbi.trace.modules": "Modules",
+  "context.pbi.trace.figma": "Figma",
+  "context.pbi.trace.none": "none yet"
 }

@@ -35,7 +35,7 @@ Do not proceed without 1 and 2. Running unattended: write assumptions into the p
 - Existing app: read its screens one at a time (never a large file in one go), `paths.changelog`, `local.registry`, and the DS version label in the app compared with `ds.json > version`.
 - Change to an existing plan: read the old plan in `paths.plans` and follow "Update a plan" below.
 - Source is an existing page: see "Port an existing page" below before step 2.
-- Product context (`paths.context`, see `context`): run `python3 <kit>/skills/context/scripts/context.py summary`, then read the overview, personas, business rules and constraints, and the approved decisions in scope. A business rule there wins over your reading of the PRD; a conflict between the PRD and a rule is a BLOCKING question. No context folder → work without it and suggest `context` once.
+- Product context (`paths.context`, see `context`): run `python3 <kit>/skills/context/scripts/context.py summary`, then read the overview, personas, business rules and constraints, and the approved decisions in scope. A business rule there wins over your reading of the PRD; a conflict between the PRD and a rule is a BLOCKING question. No context folder → work without it and suggest `context` once. The project has modules (`<paths.context>/modules/`): read the files of the modules the request touches, and `pbi.py trace <pbi>` when the PBI already has a folder.
 - Business decisions you propose (a reading of a vague rule, a default) go into the plan and into the decision log as `proposed` (`decisions.py add --status proposed`), never as agreed.
 
 ## Step 2. Split into units
@@ -135,6 +135,7 @@ Table: `R-id | summary | type | screens (S-id) | wave | status (not started / wa
 
 - One Markdown file: `<paths.plans>/<app>-<short-name>-<yyyy-mm-dd>.md`, from `assets/plan-template.md`. Write headings and labels in the project language.
 - The plan is for PM/BA to review: ask the user whether they want a shareable version. Never publish or send without consent. Keep internal design-team notes out of anything sent to stakeholders.
+- Two-layer context (the project has `<paths.context>/modules/` or `pbi/`, see `context` "Two layers"): `pbi.py init <pbi> --title ... --app <app> --modules <app>/<module>[,...]` when the folder is missing; quote the source requirements into `yeu-cau.md`, the PM/BA questions of step 3 into `hoi-dap.md` (answers word for word as they come), and draft `delta.md` (ADDED / MODIFIED / REMOVED per module, with R-ids). Read the module files of the modules in scope at step 1: they are the current state the delta changes.
 - Save the file and record it in `paths.changelog` if the project logs plans. Open a PR only if the user asks.
 
 ## Step 9. Confirm before building
