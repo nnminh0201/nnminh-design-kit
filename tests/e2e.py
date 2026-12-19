@@ -328,8 +328,8 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.24.0"] * 3 and "## 0.24.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.24.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.25.0"] * 3 and "## 0.25.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.25.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     shutil.rmtree(d / ".claude")
 
     # persona walkthrough: fixed template, check, status, findings, prompt; stale after an app change
@@ -870,6 +870,25 @@ def main():
     body = (d / "email/body.txt").read_text()
     check("prototypes.example.com" not in body and "2. " in body and "more" in body.lower(),
           "email.demoLinks false: no demo link; email.maxItems", body)
+
+    # ---------- share: default recipients (email.to, email.cc, --to), attachment file reference ----------
+    cfg["email"]["to"], cfg["email"]["cc"] = ["ba@example.com"], ["qc@example.com"]
+    write(d / "kit.config.json", json.dumps(cfg, indent=1))
+    run([PY, KIT / "scripts/kitconf.py", "check"], d)
+    out = run([PY, "-I", S / "share/scripts/draft_email.py", zp, "--app", "acme-web", "--feature", "[1234] Tasks",
+               "--figma", "https://www.figma.com/design/TESTKEY/acme-test", "--out", d / "email-to"], d)
+    em = json.loads((d / "email-to/email.json").read_text())
+    check(em["to"] == ["ba@example.com"] and em["cc"] == ["qc@example.com"] and "To: ba@example.com" in out
+          and em["attachment"]["ref"] == "sha256:%s:%s" % (em["attachment"]["sha256"], Path(em["attachment"]["path"]).as_posix())
+          and "without recipients" not in out, "share: email.to / email.cc fill To and Cc; attachment has a file reference", out)
+    run([PY, "-I", S / "share/scripts/draft_email.py", zp, "--app", "acme-web", "--feature", "[1234] Tasks", "--to", "dev@example.com",
+         "--figma", "https://www.figma.com/design/TESTKEY/acme-test", "--out", d / "email-to2"], d)
+    check(json.loads((d / "email-to2/email.json").read_text())["to"] == ["dev@example.com"], "share: --to replaces email.to")
+    out = run([PY, "-I", S / "share/scripts/draft_email.py", zp, "--app", "acme-web", "--feature", "[1234] Tasks", "--to", "Dev <dev@x>",
+               "--figma", "https://www.figma.com/design/TESTKEY/acme-test", "--out", d / "email-to3"], d, expect=1)
+    check("not a plain email address" in out, "share: a recipient that is not a plain address stops", out)
+    cfg["email"]["to"], cfg["email"]["cc"] = [], []
+    write(d / "kit.config.json", json.dumps(cfg, indent=1))
 
     # ---------- share: project email template (email.template, {language} in the path) ----------
     write(d / "docs/mail-en.md", "{greeting}\n\n{intro}\n\nFigma: {figma}\n\n{sections}\n\nFile: {attachment}. {nope}\n\nBest,\n{signature}\n")

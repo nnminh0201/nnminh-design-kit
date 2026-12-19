@@ -13,7 +13,7 @@ const DEFAULTS = {
   handoff: { dir: 'docs/handover', zipName: 'Design - {pbi}', maxZipMB: 3, figmaRequired: true, itemLabel: '', grepLabels: [],
     dsLabel: 'auto', dsLabelCheck: 'warn', specFiles: { archive: 'archive.md', crossPage: 'cross-page.md', legacy: [] },
     csv: { feature: null, qc: null }, pre: null, post: null, specFields: {}, smokeWidths: [400, 768, 1280], personaReview: 'require' },
-  email: { subject: '[{app}] Design - {feature} - {version}', attachLimitMB: 3, demoLinks: true, maxItems: 12, template: null, figmaDevMode: true },
+  email: { subject: '[{app}] Design - {feature} - {version}', attachLimitMB: 3, demoLinks: true, maxItems: 12, template: null, figmaDevMode: true, to: [], cc: [] },
   deploy: { type: 'none', site: null },
   sync: { command: null, check: null, prepare: null, post: null },
   review: { extraChecks: [], personas: [], personaSet: [] },
