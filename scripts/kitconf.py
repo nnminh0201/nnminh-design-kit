@@ -48,7 +48,7 @@ DEFAULTS = {
                 "smokeWidths": [400, 768, 1280], "tokens": False, "tokensInclude": [], "requireNotes": "warn", "gaps": True,
                 "design": True, "personaReview": "require"},
     "email": {"subject": "[{app}] Design - {feature} - {version}", "attachLimitMB": 3, "demoLinks": True, "maxItems": 12,
-              "template": None, "figmaDevMode": True},
+              "template": None, "figmaDevMode": True, "to": [], "cc": []},
     "deploy": {"type": "none", "site": None},
     "server": None,
     "sync": {"command": None, "check": None, "prepare": None, "post": None},
@@ -104,6 +104,7 @@ CHECK_LEVELS = ("off", "warn", "error")
 PERSONA_REVIEW = ("require", "warn", "off")
 CSS_LOADS = ("embed", "link")
 VUE_STYLES = ("sfc", "css-file")
+EMAIL_RX = re.compile(r"[^@\s<>,;\"]+@[^@\s<>,;\"]+\.[^@\s<>,;\"]+")
 CHANGELOG_FORMATS = ("md", "json")
 CSV_ROLES = {
     "feature": ("code", "feature", "group", "screen", "behaviour", "inputs", "expected", "status", "dependencies"),
@@ -955,6 +956,10 @@ def check(cfg):
     tpl = (cfg.get("email") or {}).get("template")
     if tpl and not (Path(cfg["_root"]) / tpl.replace("{language}", cfg.get("language") or "en")).is_file():
         errs.append(f"email.template not found: {tpl} (a .md, .txt or .html file in the project)")
+    for k in ("to", "cc"):
+        v = (cfg.get("email") or {}).get(k) or []
+        if not isinstance(v, list) or not all(isinstance(x, str) and EMAIL_RX.fullmatch(x.strip()) for x in v):
+            errs.append(f"email.{k} must be a list of plain email addresses, e.g. [\"ba@example.com\"]")
     cats = (cfg.get("rules") or {}).get("categories")
     if not isinstance(cats, dict) or any(not re.fullmatch(r"[A-Z][A-Z0-9]{1,5}", str(v)) for v in cats.values()):
         errs.append("rules.categories must be an object {category: ID prefix of 2-6 capital letters or digits}")
@@ -1104,6 +1109,11 @@ def selftest():
     c["email"]["template"] = "missing.md"
     c["rules"]["categories"] = {"motion": "mo"}
     assert len(check(c)) == 3, check(c)
+    c["email"]["to"] = ["ba@example.com"]
+    assert len(check(c)) == 3, check(c)
+    c["email"]["cc"] = "qc@example.com"
+    assert len(check(c)) == 4 and "email.cc" in " ".join(check(c)), check(c)
+    c["email"]["to"], c["email"]["cc"] = [], []
     # 0.12.7: rules.groups
     c["rules"]["groups"] = [{"title": "A", "ids": ["STY-001"]}, {"omit": True, "ids": ["PRC-001"]}]
     assert len(check(c)) == 3, check(c)

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.25.0 · 2026-12-19
+`share` asked for recipients on every email, and attaching the zip depended on the agent remembering how. A project can now name its default recipients, and the draft always carries the zip by file reference.
+
+Added
+- `kit.config.json > email.to` and `email.cc`: default recipients (lists of plain addresses). `draft_email.py` writes `to` and `cc` into `email.json`; `--to`, `--cc` (comma-separated) replace them for one email. An address that is not plain (`Name <a@x>`) is an ERROR. `kitconf.py check` validates both lists; defaults `[]` in `kitconf.py` and `kitconf.js`; `docs/config.md` has the row.
+- `email.json > attachment.ref`: `sha256:<hex>:<absolute path>`, the file reference that mail connectors such as Gmail take as the attachment content.
+
+Changed
+- `share` step 0 does not ask for recipients when `email.to` is set; step 3 shows them. Step 4 always attaches the zip when there is one (Gmail: `attachments: [{content: <ref>, filename, mimeType}]`), and a draft whose attachment failed is reported first. The "no recipients" NOTE shows only when there is no To.
+- `share` rules: the only addresses in a repository are the project defaults `email.to` / `email.cc` that the user asked for.
+
+Tests: `draft_email.py --selftest` (address lists), `kitconf.py --selftest` (email.to / email.cc check), `tests/e2e.py` (defaults, `--to`, bad address, attachment ref, version).
+
 ## 0.24.0 · 2026-12-18
 Before a handoff, nobody checked whether the people who will use the prototype at work can do their daily job with it. `review` now has a persona mode: the agent walks the prototype in the role of each persona, writes what each one feels and where each one gets stuck, in a fixed report template, and ends with findings that `define` takes in. `handoff` requires a fresh report by default.
 

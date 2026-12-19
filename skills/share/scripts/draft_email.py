@@ -32,6 +32,9 @@ and spec/index.md from the zip. It does not unzip the whole package, call the ne
 - Checks: Figma link on figma.com; demo link https; no file in the zip that mail filters block (.js ...);
   zip over --attach-limit-mb (mail provider limit, default 25 MB) -> no attachment, the body points to --package-link;
   zip over kit.config.json > handoff.maxZipMB -> NOTE.
+- Recipients: --to / --cc (comma-separated) replace kit.config.json > email.to / email.cc (the project's default
+  recipients). email.json carries "to" and "cc"; an address that is not a plain email address -> ERROR. The attachment
+  carries "ref" (sha256:<hex>:<absolute path>) for mail connectors that take a file reference.
 Exit code 1 on ERROR. --selftest checks the template helpers (no package needed).
 """
 import argparse, csv, hashlib, html, io, json, re, shutil, sys, tempfile, zipfile
@@ -40,7 +43,7 @@ from urllib.parse import urlparse, urlsplit, urlunsplit, parse_qsl, urlencode
 
 KIT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(KIT / "scripts"))
-from kitconf import load, t, csv_header, CSV_ROLES, for_app  # noqa: E402
+from kitconf import load, t, csv_header, CSV_ROLES, for_app, EMAIL_RX  # noqa: E402
 
 BLOCKED = ('.js', '.mjs', '.cjs', '.exe', '.bat', '.cmd', '.com', '.msi', '.ps1', '.sh', '.vbs', '.jar', '.scr', '.dll',
            '.apk', '.py', '.hta', '.lnk', '.reg')
@@ -374,8 +377,26 @@ def dev_link(url):
     return urlunsplit((u.scheme, u.netloc, u.path, urlencode(q, safe=':'), u.fragment))
 
 
+def addr_list(v, key, err):
+    """Recipients from a comma-separated string or a list; a value that is not a plain address is an ERROR."""
+    items = v if isinstance(v, list) else re.split(r'[,;]', v or '')
+    out = []
+    for x in (str(i).strip() for i in items):
+        if not x:
+            continue
+        if not EMAIL_RX.fullmatch(x):
+            err.append(f'{key}: not a plain email address: {x}')
+        elif x.lower() not in (o.lower() for o in out):
+            out.append(x)
+    return out
+
+
 def selftest():
     miss = []
+    e = []
+    assert addr_list('a@x.vn, b@y.com;a@x.vn', 'to', e) == ['a@x.vn', 'b@y.com'] and not e
+    assert addr_list(['Name <a@x.vn>'], 'cc', e) == [] and e == ['cc: not a plain email address: Name <a@x.vn>'], e
+    assert addr_list(None, 'to', []) == [] and addr_list('', 'to', []) == []
     f = 'https://www.figma.com/design/KEY/Name'
     assert dev_link(f + '?node-id=55341-5') == f + '?node-id=55341-5&m=dev' and dev_link(f) == f + '?m=dev'
     assert dev_link(f + '?m=design&node-id=1-2') == f + '?node-id=1-2&m=dev' and dev_link(f + '?m=dev') == f + '?m=dev'
@@ -452,6 +473,8 @@ def main():
     ap.add_argument('--template', default='', help='email layout file (default: kit.config.json > email.template)')
     ap.add_argument('--config', default='', help="handoff package config (pkg.json; default: found next to the package)")
     ap.add_argument('--allow-draft', action='store_true', help='compose from a package still awaiting Figma (never send it)')
+    ap.add_argument('--to', default=None, help='recipients, comma-separated (default: kit.config.json > email.to)')
+    ap.add_argument('--cc', default=None, help='Cc, comma-separated (default: kit.config.json > email.cc)')
     ap.add_argument('--out', required=True)
     a = ap.parse_args()
     cfg = load()
@@ -469,6 +492,8 @@ def main():
             app_name, app_path = x.get('name') or x['id'], x.get('path', '')
     root, zpath, names, tmp = read_pkg(a.src)
     warn, err = [], []
+    rcpt = {k: addr_list(v if v is not None else (cfg.get('email') or {}).get(k), k, err)
+            for k, v in (('to', a.to), ('cc', a.cc))}
     status, waiting, pcfg = pkg_status(a.src, a.config)
     if status == 'awaiting-figma':
         msg = (f'the package is a draft awaiting Figma ({pcfg}: status awaiting-figma'
@@ -517,8 +542,10 @@ def main():
                 warn.append(f'zip is {mb:.1f} MB, over handoff.maxZipMB ({cfg["handoff"].get("maxZipMB", 3)} MB).')
             att = {'path': str(zpath.resolve()), 'filename': zpath.name, 'bytes': size,
                    'sha256': hashlib.sha256(zpath.read_bytes()).hexdigest(), 'mimeType': 'application/zip'}
-            warn.append('some mail connectors refuse an attachment on a draft without recipients: add To before creating the '
-                        'draft, or tell the user to attach the zip by hand (never base64 it yourself).')
+            att['ref'] = f"sha256:{att['sha256']}:{zpath.resolve().as_posix()}"
+            if not rcpt['to']:
+                warn.append('no recipient (--to or email.to): some mail connectors refuse an attachment on a draft without '
+                            'recipients: ask for To before creating the draft (never base64 the zip yourself).')
     else:
         warn.append('source is a folder, there is no zip to attach: zip it with the handoff skill and run again.')
 
@@ -652,7 +679,7 @@ def main():
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    res = {'subject': subject, 'body': body, 'htmlBody': htmlbody, 'attachment': att, 'attachmentDropped': dropped,
+    res = {'subject': subject, 'to': rcpt['to'], 'cc': rcpt['cc'], 'body': body, 'htmlBody': htmlbody, 'attachment': att, 'attachmentDropped': dropped,
            'version': version, 'demo': demo, 'sections': sections, 'businessRewritten': not auto, 'firstRelease': first,
            'flowLinks': len(flows), 'demoLinks': demo_links, 'template': tpl_path or None, 'warnings': warn, 'errors': err}
     (out / 'email.json').write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
@@ -665,6 +692,7 @@ def main():
     if tmp:
         shutil.rmtree(tmp, ignore_errors=True)
     print('Subject: ' + subject)
+    print('To: ' + (', '.join(rcpt['to']) or '(none: ask the user)') + (' · Cc: ' + ', '.join(rcpt['cc']) if rcpt['cc'] else ''))
     print(f'Features: {len(feats)} · changes: {len(changes)} · section 3: {"business rewrite" if not auto else "copied from package"}'
           f' · flow links: {len(flows)} · attachment: '
           + (f'{att["filename"]} ({att["bytes"] / 1048576:.2f} MB)' if att else ('dropped (too big)' if dropped else 'none')))
