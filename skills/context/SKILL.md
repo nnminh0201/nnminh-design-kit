@@ -25,6 +25,8 @@ Reason: without memory every session relearns the product; without a status, a s
 | `business-rules.md` | Rules the design must not break, quoted from their source |
 | `constraints.md` | Technical, legal, brand and out-of-scope limits |
 | `decisions/D-001-<slug>.md` | One decision each; `decisions/index.md` lists them |
+| `modules/<app>/<slug>.md` | Layer 1: one functional area as it is today (screens, flows, standing rules, terms), each line citing its source. See "Two layers" |
+| `pbi/<id>/` | Layer 2: one work item (`pbi.md`, `yeu-cau.md`, `hoi-dap.md`, `delta.md`); `pbi/index.md` lists them. See "Two layers" |
 | `DESIGN.md` (project root, `paths.design`) | How the product should look and feel: feel, thesis, composition, patterns, beyond the DS, dos and don'ts, reference screens. See "DESIGN.md" below |
 
 ## Decision status
@@ -55,6 +57,35 @@ The script refuses moves the lifecycle does not allow (for example proposed → 
 - The user approves or rejects: `python3 $D set <id> approved|rejected --by "<name>" --note "<their reason>"`. Use the person's name as they gave it; never put "team" or your own name.
 - A decision changes: add the new one with `--supersedes <old id>`. Never edit an approved decision's meaning in place.
 - `python3 $D list --status approved`, `python3 $D show <id>`, `python3 $D check`.
+
+## Two layers: modules and PBIs
+
+Script: `P=<kit>/skills/context/scripts/pbi.py`. Optional: a project without `modules/` and `pbi/` works as before.
+
+Layer 1 says what the product does today; layer 2 says what one PBI changes. A PBI folder is a snapshot of a change and goes stale once delivered, so it is never the place to look up current behaviour: its delta is merged into the modules at handoff (the practice of living documentation and of spec tools such as OpenSpec: work in progress per story, current state per functional area).
+
+| Layer | Where | Holds |
+|---|---|---|
+| Product | `product-overview.md`, `personas.md`, `ux-principles.md`, `constraints.md`, `business-rules.md` (standing rules only) | The same for every PBI |
+| Module | `modules/<app>/<slug>.md` | Purpose, main screens, standard flows, standing rules, terms, and a generated list of the PBIs that touched it. Every line ends with its source: "(PBI 1234, D-012)" |
+| PBI | `pbi/<id>/pbi.md` | Header (app, modules, status, version, handoff folder, Figma, source), goal, scope, generated trace (decisions in scope, plans, package, Figma) |
+| | `pbi/<id>/yeu-cau.md` | Source requirements quoted word for word |
+| | `pbi/<id>/hoi-dap.md` | Questions to PO/BA, verbatim answers, the decision each answer led to |
+| | `pbi/<id>/delta.md` | One `## <app>/<module>` section each, lines starting ADDED:, MODIFIED:, REMOVED: (THÊM:, SỬA:, BỎ:) with their source |
+
+Decisions stay in the one log: a decision belongs to a PBI through its scope (`--scope PBI-1234,...`) or because the PBI's handoff package lists it (`spec/decisions.md`), never a copy in the PBI folder. The full spec stays in the handoff package; the PBI folder links to it.
+
+PBI status: `active` → `handed-off` → `merged`; `handed-off` → `active` (rework); `merged` → `active` (a new version); any → `dropped`.
+
+| Request | Do |
+|---|---|
+| New functional area | `python3 $P module <app>/<slug> --title "..."`, fill it from the prototype and the packages already sent; mark inferences `(observed: …)` |
+| New PBI (usually from `define`) | `python3 $P init <id> --title "..." --app <app> --modules <app>/<slug>[,...] [--version] [--handoff <dir>] [--figma <url>] [--source "..."]` |
+| Handoff of a PBI (`handoff` step 7) | Merge each delta line into its module, citing "(PBI <id>, …)"; `set <id> handed-off --version <v>`; `merge <id> --by "<name>"`; `check --id <id> --strict` |
+| "Where does this rule come from", "what did PBI X change" | `python3 $P trace <id>`; in a module, the citation at the end of the line |
+| After any change | `python3 $P index` (index, traces, module PBI lists); `python3 $C check` includes the two layers |
+
+Moving an existing project: one module at a time, starting with the PBIs in progress; never move all PBIs in one go. A rule in `business-rules.md` that only one PBI needs moves to that PBI's module with its citation; quoted text stays verbatim.
 
 ## Rules registry
 
@@ -95,10 +126,10 @@ Set up:
 
 | Skill | Reads | Writes |
 |---|---|---|
-| `define` | All files before analysis; business rules win over guesses | Business decisions it proposes, as `proposed` |
+| `define` | All files before analysis, and the modules in scope; business rules win over guesses | Business decisions it proposes, as `proposed`; the PBI folder (`yeu-cau.md`, `hoi-dap.md`, draft `delta.md`) |
 | `explore` | Overview, personas, principles, constraints; DESIGN.md | The user's choice, as `approved` (automatic in `choose`); a DESIGN.md change as `proposed` |
 | `prototype` | Principles, rules, constraints, DESIGN.md; `approved` decisions in scope | After building: approved decisions in scope → `implemented` |
-| `handoff` | Decisions in scope | Lists them in the package so developers see the why |
+| `handoff` | Decisions in scope; the PBI `delta.md` | Lists the decisions in the package so developers see the why; merges the delta into the modules (`pbi.py merge`) |
 | `verify` | Decisions in scope | Checked decisions → `verified`; approved deviations are not errors |
 | `mockup`, `review` (critique) | DESIGN.md: references, dos | — |
 | `document`, `sync` | — | `design.py update` after a DS change, when the project has DESIGN.md |
@@ -113,3 +144,4 @@ Start of any of these skills: `python3 $C summary` gives the short digest. No fo
 - Never delete a decision; supersede or reject it.
 - Keep business rules verbatim; your reading of a rule goes into a decision's context, not into the rule.
 - No personal data about real users in these files; personas describe roles, not people.
+- A module describes the current state, never history; a line without a source is an inference and says `(observed: …)`. Never mark a PBI merged by editing its header: only `pbi.py merge`.
