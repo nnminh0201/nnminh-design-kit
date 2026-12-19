@@ -34,7 +34,7 @@ The result must not look like a copy of the preset: the seed colour and the pref
 
 | # | Question | Options |
 |---|---|---|
-| 1 | Preset | `shadcn` (default; neutral, light-first; shadcn/ui, same variables for shadcn-vue) or `atelier` (dark-first, warm neutrals, brand only for the main action and the selected state, inset sheen on surfaces, Manrope headings on Geist; suggested seed `#f0dd99`). Both render shadcn/ui and shadcn-vue through the same alias layer. |
+| 1 | Preset | Skip unless the user named a preset: the kit default is `shadcn`. Options: `shadcn` (default; neutral, light-first; shadcn/ui, same variables for shadcn-vue) or `atelier` (dark-first, warm neutrals, brand only for the main action and the selected state, inset sheen on surfaces, Manrope headings on Geist; suggested seed `#f0dd99`). Both render shadcn/ui and shadcn-vue through the same alias layer. |
 | 2 | Brand seed colour | Hex the user types (`#2563eb` is only an example). Offer 3 starter hues if they have none; never choose for them. |
 | 3 | Name and token prefix | Name (`acme`), label ("Acme DS"), prefix (default `--<name>-`). Classes use the prefix without the dashes (`acme-btn`). |
 | 4 | Radius, font, dark mode | Radius in px (preset default 10; 0 square, 6 tight, 8, 10, 12 soft); font (preset default: shadcn Inter, atelier Geist with Manrope for headings and labels via `--font-display`; OFL; never a font owned by a platform vendor); dark mode yes (default) / no. atelier is dark-first: `ds.json > theming.mode.default` is `dark`. |

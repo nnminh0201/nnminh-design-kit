@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.26.0 · 2026-12-19
+shadcn was only the default preset of `adopt`; the React and Vue templates still drew their own shell (Material 3 rail and bottom tab bar) and shipped only Button and Card. shadcn is now the kit default from the first step: a project with no DS of its own starts from the shadcn preset, and every first build and sketch uses shadcn components. Projects that link their own DS keep it.
+
+Added
+- `templates/react`: shadcn/ui (new-york-v4, `shadcn-ui/ui@b37b8de`) Sidebar, Sheet, Separator, Tooltip, Input, Skeleton, Breadcrumb, Dropdown menu, Avatar and the `use-mobile` hook, as source. Dependencies `radix-ui` 1.9.1, `lucide-react` 1.94.0.
+- `templates/vue`: the same shadcn-vue components (new-york-v4, `unovue/shadcn-vue@834601f`) as source. Dependencies `@vueuse/core` 15.1.0, `@lucide/vue` 1.94.0.
+- Both templates map `bg-scrim` and `shadow-xs` … `shadow-lg` to the DS tokens (`--<prefix>bg-scrim`, `--<prefix>shadow-*`) in `src/index.css`.
+- Template READMEs: "shadcn first", and how to copy a component from GitHub when the shadcn CLI cannot reach its registry.
+
+Changed
+- `AppShell` (React and Vue) is the shadcn `sidebar-07` block, trimmed: Sidebar `collapsible="icon"` (a Sheet on phones), SidebarInset, header with SidebarTrigger, Breadcrumb and the light/dark toggle, footer with the version label. The Material 3 rail and bottom tab bar (`.app-tabbar`) are gone from these templates; the `html` and `-plain` templates keep their `app-*` shell.
+- `kickoff`: DS "none" is the default answer and runs `adopt` with the shadcn preset without asking for a preset; the stack defaults to `react` when the DS is shadcn-based, `html` otherwise. Step 6b keeps the shadcn shell with a shadcn-based DS and never swaps it for hand-made markup.
+- `adopt`: the preset question is skipped unless the user names a preset.
+- `prototype` step 2 and `explore` step 3: with a shadcn-based DS (`ds.json > preset.name` is `shadcn`) first builds use shadcn/ui or shadcn-vue components and blocks, a missing registry component is added before anything is hand-made, and sketches name the shadcn component or block behind each part.
+- `presets/shadcn/components.json`: the React and Vue cells of top bar, navigation rail and tab bar name the shadcn Sidebar shell.
+- Kit edits to the copied sources, named in each file header: import paths; the Sheet overlay uses `bg-scrim` instead of a raw black; React Input and Tooltip use `ring-3` and `rounded-xs` instead of arbitrary px values (as shadcn-vue writes them), so `review` finds no hard-coded value. `NavIcon` moved to `templates/react-plain` (only the plain shell uses it); the Vue copy is removed (`vue-plain` has its own).
+
+Upgrade
+- An existing React or Vue app keeps its shell; to take the new one, copy `AppShell` and the new `src/components/ui/` folders from the template and run `npm install`.
+
+Tests: `tests/e2e.py`; React and Vue apps scaffolded from an adopted shadcn profile: `npm run build`, Playwright at 1280, 768 and 400 px (no page error, no console error, no horizontal scroll, sidebar collapses to icons and opens as a sheet on phones, dark mode), `review/scripts/audit_app.py` (same result as 0.25.0).
+
 ## 0.25.0 · 2026-12-19
 `share` asked for recipients on every email, and attaching the zip depended on the agent remembering how. A project can now name its default recipients, and the draft always carries the zip by file reference.
 

@@ -25,11 +25,11 @@ Skip any question the files already answer.
 | # | Question | Options |
 |---|---|---|
 | 1 | Language for replies and generated documents | `en`, `vi`, other BCP 47 code |
-| 2 | Stack | `html` (default: light, opens anywhere) · `react` · `vue` (team has a coded DS in that framework or developers reuse code). See `<kit>/docs/stacks.md`. |
-| 3 | DS | Existing profile folder (path to `ds/<name>`) · existing coded DS package (npm name) · none → run `adopt` first |
+| 2 | Stack | `react` (default when the DS is shadcn-based, which includes answer "none" to question 3: shadcn/ui components) · `vue` (shadcn-vue, or the team has a coded DS in Vue) · `html` (default for any other DS: light, opens anywhere). See `<kit>/docs/stacks.md`. |
+| 3 | DS | none (default) → `adopt` with the shadcn preset · existing profile folder (path to `ds/<name>`) · existing coded DS package (npm name) |
 | 4 | First app | id (`acme-web`), display name, type: `single` / `multi` (`html`) or `spa` (`react`, `vue`) |
 
-DS answer "none": stop here, run `adopt`, then come back to step 3 with the profile it created.
+DS answer "none": stop here, run `adopt` with the shadcn preset (do not ask for a preset unless the user named another one), then come back to step 3 with the profile it created. shadcn is the kit default: a project with no DS of its own always starts from it. A project that links its own DS keeps that DS; never switch it to shadcn.
 DS answer "coded package": the profile still needs `ds.json`, `catalog.md` (with `components.map`) and `rules.md`. If none exist, run `adopt` with that package as the source, or ask the user for the profile.
 
 ## Step 3. Write `kit.config.json`
@@ -74,7 +74,9 @@ Create each file only if it does not exist; otherwise ask (merge, skip or overwr
 | `paths.rules` (default `rules/`) | Created by `scaffold.py` with a README: the project layer of the rules registry. The kit rules and the DS profile's `rules/` apply from the start (`python3 <kit>/scripts/rules.py list`). The project has a rules document already → offer `rules.py import-md` (drafts to confirm). Then `rules.py export --format claude --into CLAUDE.md` fills the summary block (the template has the `kit:rules` markers; an existing `CLAUDE.md` without them: ask where the block goes, then `--replace-from "<line>"` or `--append`). |
 
 ## Step 6b. Dress the skeleton with the DS
-The templates are DS-agnostic: their shell uses neutral `app-*` classes styled only with the shadcn alias variables. Before handing over, swap the shell parts for DS components from `catalog.md` (top bar, navigation rail / bottom tab bar, icon button, list, card), keeping the router and IDs. In `react`/`vue`, use the components named in `components.map`. Then run `review`'s `audit_app.py`: no native control without a DS class, no hard-coded value.
+- `react`, `vue` (Tailwind templates): the shell is already built from shadcn components (`src/components/AppShell`: Sidebar with `collapsible="icon"`, a Sheet on phones, header with SidebarTrigger, Breadcrumb and the light/dark toggle). With a shadcn-based DS (`ds.json > preset.name` is `shadcn`, the default) keep it as is: never replace it with hand-made markup or the composed Material 3 rail and tab bar. With another DS, swap the shell parts for the components named in `catalog.md > components.map`, keeping the router and IDs.
+- `html` and the `-plain` templates: the shell uses neutral `app-*` classes styled only with the shadcn alias variables. Swap them for DS components from `catalog.md` (top bar, navigation rail / bottom tab bar, icon button, list, card), keeping the router and IDs.
+- Then run `review`'s `audit_app.py`: no native control without a DS class, no hard-coded value.
 
 ## Step 6c. Default effort (optional)
 

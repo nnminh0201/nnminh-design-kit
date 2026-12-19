@@ -58,7 +58,7 @@ Call a skill as `/kit:<skill>`. Claude also picks the right skill from a plain r
 | Skill | What it does |
 |---|---|
 | `brief` | Entry point. Finds out which job the request is and routes it, using the project state (`kitconf.py next`) and the project's own skills. |
-| `adopt` | Builds a base DS from a preset (shadcn or atelier), with Material 3 structure for mobile and tablet. |
+| `adopt` | Builds a base DS from a preset (shadcn by default, or atelier), with Material 3 structure for mobile and tablet. A project without its own DS starts from shadcn, and its React and Vue apps get a shadcn app shell. |
 | `kickoff` | Sets up a project: config, DS link, stack, first app. |
 | `context` | Keeps product memory: overview, personas, UX principles, business rules, decision log, rules registry, and DESIGN.md, the design intent agents read before building. |
 | `define` | Splits requirements into units, questions for PM or BA, waves and a traceability matrix. To port an existing page, `extract_rules.py` drafts a parity checklist. |
@@ -141,4 +141,4 @@ It runs every script's `--selftest`, then builds a throw-away project from `adop
 
 ## Licence
 
-MIT. The shadcn preset is derived from shadcn/ui and shadcn-vue (MIT); see `presets/shadcn/NOTICE`. The atelier preset comes from the author's own design system (MIT; the fonts Geist and Manrope are named, not bundled); see `presets/atelier/NOTICE`. Profiles made by `adopt` carry their own `NOTICE`.
+MIT. The shadcn preset is derived from shadcn/ui and shadcn-vue (MIT); see `presets/shadcn/NOTICE`. The React and Vue templates include shadcn/ui and shadcn-vue component source (MIT); see the licence file in their `src/components/ui/` folder. The atelier preset comes from the author's own design system (MIT; the fonts Geist and Manrope are named, not bundled); see `presets/atelier/NOTICE`. Profiles made by `adopt` carry their own `NOTICE`.

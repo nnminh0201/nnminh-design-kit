@@ -1,6 +1,6 @@
 # {{APP_NAME}} (vue)
 
-Vite + Vue 3 + TypeScript + Tailwind CSS v4 + shadcn-vue-compatible components, themed by the DS profile `{{DS_LABEL}}`.
+Vite + Vue 3 + TypeScript + Tailwind CSS v4 + shadcn-vue components, themed by the DS profile `{{DS_LABEL}}`.
 
 | Command | Result |
 |---|---|
@@ -17,7 +17,8 @@ Vite + Vue 3 + TypeScript + Tailwind CSS v4 + shadcn-vue-compatible components, 
 | `src/index.css` | Imports Tailwind and the DS bundle once; maps Tailwind colours and radius to the DS alias variables. |
 | `src/router.ts` | Hash router. One route per page. |
 | `src/pages/<Name>.vue` | Pages. |
-| `src/components/ui/` | DS or shadcn-vue components (Button and Card are included as source). |
+| `src/components/ui/` | shadcn-vue components as source: Button, Card (DS-adapted), Sidebar, Sheet, Separator, Tooltip, Input, Skeleton, Breadcrumb, Dropdown menu, Avatar. |
+| `src/components/AppShell.vue` | App shell from shadcn-vue components: Sidebar (`collapsible="icon"`, a Sheet on phones), header with SidebarTrigger, Breadcrumb and the light/dark toggle, footer with the version label. |
 | `src/components/local/` | Local components, see the README there. |
 | `src/lib/theming.ts` | Theming attributes on `<html>` from `ds.json > theming`. |
 | `src/lib/mock.ts` | Mock data. |
@@ -25,4 +26,10 @@ Vite + Vue 3 + TypeScript + Tailwind CSS v4 + shadcn-vue-compatible components, 
 
 ## Adding shadcn-vue components
 
-`components.json` is ready for `npx shadcn-vue@latest add <component>`. The CLI may offer to write colour variables into `src/index.css`: decline, or remove them afterwards. The DS bundle already defines every alias variable for light and dark. Use the component only if `catalog.md > components.map` lists it, or after the component gate.
+`components.json` is ready for `npx shadcn-vue@latest add <component>`. The CLI may offer to write colour variables into `src/index.css`: decline, or remove them afterwards. The DS bundle already defines every alias variable for light and dark. With a shadcn-based DS profile (`ds.json > preset.name` is `shadcn`) any registry component may be added; with another DS, only components that `catalog.md > components.map` lists, or after the component gate.
+
+## shadcn first
+
+With a shadcn-based DS profile (the default preset of `adopt`), every first build and sketch uses shadcn-vue: the shell stays the Sidebar shell above, screens use shadcn-vue components and blocks (`dashboard-01`, `sidebar-07`, `login-03`…), and nothing in the shell is hand-made markup. A part shadcn-vue has no component for goes through the component gate of `prototype`.
+
+When the CLI cannot reach the registry (offline or a closed network), copy the source from the folder `apps/v4/registry/new-york-v4/ui/<name>/` of `github.com/unovue/shadcn-vue`, change the import paths to `@/components/ui/…` and `@/lib/utils`, and replace any default-palette colour (such as a black overlay) with the DS alias or token (`bg-scrim`).
