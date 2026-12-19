@@ -48,6 +48,7 @@ Each `a/index.html`, `b/index.html`… already embeds the DS CSS, theming defaul
 - DS classes and tokens only (`catalog.md`, `rules.md`). No raw colours, no CSS over DS components, no new components. A direction that needs something the DS lacks lists it under `dsFit.missing`; it is decided later in the `prototype` gate.
 - Enough to judge the idea: the main screen and the one interaction that defines the direction. Mock data marked as mock. No routing, no full flows, no polish.
 - These are always plain HTML, whatever the app stack: they are for deciding, not for shipping.
+- shadcn-based DS (`ds.json > preset.name` is `shadcn`, the kit default): sketch with the DS classes, which follow the shadcn recipes, and name the shadcn component or block behind each part (`Sidebar`, `Card`, `dashboard-01`) in `dsFit.available`, so `prototype` can build the chosen direction straight from shadcn. Never sketch a shell or a component shadcn already has as hand-made markup.
 
 Fill `directions.json` for every direction: `name`, `summary` (one sentence), `bestFor`, `pros`, `cons`, `risks` (open questions included), `dsFit.available` / `dsFit.missing` (component names from `catalog.md`), `effort` (`S` / `M` / `L`, relative). Be honest: every direction has weaknesses.
 

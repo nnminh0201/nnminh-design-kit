@@ -1,10 +1,10 @@
 # Stacks
 
-`kit.config.json > stack` tells every skill how prototypes are built. It is a setting, not a skill: `kickoff` asks for it once; change it later by editing the file or running `kickoff` again. An app can override it with `apps[].stack` (for example, keep existing `html` apps and build new ones in `vue`); skills always use the stack of the app they work on.
+`kit.config.json > stack` tells every skill how prototypes are built. It is a setting, not a skill: `kickoff` asks for it once (default `react` when the DS is shadcn-based, the kit default for a project without its own DS; `html` otherwise); change it later by editing the file or running `kickoff` again. An app can override it with `apps[].stack` (for example, keep existing `html` apps and build new ones in `vue`); skills always use the stack of the app they work on.
 
-| | `html` (default) | `react` | `vue` |
+| | `html` | `react` | `vue` |
 |---|---|---|---|
-| App skeleton (`kickoff`) | `apps/<app>/index.html` with the DS bundle embedded between `/* @ds:begin */` and `/* @ds:end */`, or linked from one file (`css.load: "link"`, below) | Vite + React + TypeScript + Tailwind, components from shadcn/ui; without Tailwind see below | Vite + Vue 3 + TypeScript + Tailwind, components from shadcn-vue; DS Vue layer or no Tailwind: see below |
+| App skeleton (`kickoff`) | `apps/<app>/index.html` with the DS bundle embedded between `/* @ds:begin */` and `/* @ds:end */`, or linked from one file (`css.load: "link"`, below) | Vite + React + TypeScript + Tailwind, components from shadcn/ui; app shell from shadcn/ui (Sidebar, Sheet on phones, Breadcrumb); without Tailwind see below | Vite + Vue 3 + TypeScript + Tailwind, components from shadcn-vue; app shell from shadcn-vue (Sidebar, Sheet on phones, Breadcrumb); DS Vue layer or no Tailwind: see below |
 | Tokens | Custom properties from `ds.json > css.bundle` | Same custom properties, imported once in `src/index.css`; Tailwind theme maps to them | Same as React |
 | Components (`prototype`) | DS classes from `catalog.md` | Components named in `catalog.md > components.map` (React column) | Components named in `components.map` (Vue column) |
 | Routing | Hash router per page (`#/…`); `multi` apps have one file per feature | Framework router with hash history (the static build works from a folder); pages in `src/pages/<Name>.tsx` | Same; pages in `src/pages/<Name>.vue` |

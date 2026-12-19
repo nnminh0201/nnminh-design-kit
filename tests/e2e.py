@@ -328,8 +328,23 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.25.0"] * 3 and "## 0.25.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.25.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.26.0"] * 3 and "## 0.26.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.26.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    # shadcn is the kit default: preset of adopt, shell of the react and vue templates, rule in kickoff/prototype/explore
+    T = KIT / "templates"
+    rs, vs = (T / "react/src/components/AppShell.tsx").read_text(), (T / "vue/src/components/AppShell.vue").read_text()
+    ui_r = {f.stem for f in (T / "react/src/components/ui").glob("*.tsx")}
+    ui_v = {f.name for f in (T / "vue/src/components/ui").iterdir() if f.is_dir()}
+    need = {"sidebar", "sheet", "separator", "tooltip", "input", "skeleton", "breadcrumb", "button"}
+    src = "".join(f.read_text() for f in list((T / "react/src/components/ui").glob("*.tsx")) + list((T / "vue/src/components/ui").rglob("*.vue")))
+    check(all(x in rs and x in vs for x in ("SidebarProvider", "SidebarInset", "SidebarTrigger", "Breadcrumb"))
+          and "app-tabbar" not in rs + vs and need <= ui_r and need <= ui_v and "registry/new-york" not in src
+          and 'from "cn"' not in src and "bg-black" not in src and "-[3px]" not in src,
+          "templates react/vue: app shell from shadcn Sidebar, Breadcrumb; shadcn sources with kit import paths and DS tokens")
+    kk, pp, ee = ((S / n / "SKILL.md").read_text() for n in ("kickoff", "prototype", "explore"))
+    check("none (default) → `adopt` with the shadcn preset" in kk and "`react` (default when the DS is shadcn-based" in kk
+          and "**shadcn-based DS**" in pp and "shadcn-based DS (`ds.json > preset.name` is `shadcn`" in ee,
+          "kickoff/prototype/explore: shadcn is the default for projects without their own DS")
     shutil.rmtree(d / ".claude")
 
     # persona walkthrough: fixed template, check, status, findings, prompt; stale after an app change
