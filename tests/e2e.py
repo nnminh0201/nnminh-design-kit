@@ -54,6 +54,7 @@ SELFTESTS = [
     [PY, S / "define/scripts/extract_rules.py", "--selftest"],
     [PY, S / "context/scripts/design.py", "--selftest"],
     [PY, S / "context/scripts/context.py", "--selftest"],
+    [PY, S / "context/scripts/pbi.py", "--selftest"],
     [PY, S / "explore/scripts/explore.py", "--selftest"],
     ["node", S / "annotate/scripts/capture.js", "--selftest"],
     [PY, S / "mockup/scripts/spec_audit.py", "--selftest"],
@@ -250,6 +251,10 @@ def main():
         check(fm.get("name") == sk.name, "skill %s: name equals folder" % sk.name)
         check(fm.get("effort") == EFFORT.get(sk.name), "skill %s: effort %s" % (sk.name, EFFORT.get(sk.name) or "none"), str(fm.get("effort")))
         check("model" not in fm, "skill %s: no model in frontmatter" % sk.name)
+    out = run([PY, S / "context/scripts/pbi.py", "--help"], KIT)
+    check(all(w in out for w in ("module", "merge", "trace", "--strict")), "pbi.py --help", out)
+    for f in ("skills/context/SKILL.md", "skills/define/SKILL.md", "skills/handoff/SKILL.md"):
+        check("pbi.py" in (KIT / f).read_text(encoding="utf-8"), "%s names pbi.py (two-layer context)" % f)
     out = run([PY, S / "context/scripts/design.py", "--help"], KIT)
     check("confirm" in out, "design.py --help", out)
     for f in ("templates/CLAUDE.md", "skills/context/SKILL.md", "skills/explore/SKILL.md", "skills/prototype/SKILL.md",
@@ -328,8 +333,8 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.26.0"] * 3 and "## 0.26.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.26.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.27.0"] * 3 and "## 0.27.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.27.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     # shadcn is the kit default: preset of adopt, shell of the react and vue templates, rule in kickoff/prototype/explore
     T = KIT / "templates"
     rs, vs = (T / "react/src/components/AppShell.tsx").read_text(), (T / "vue/src/components/AppShell.vue").read_text()

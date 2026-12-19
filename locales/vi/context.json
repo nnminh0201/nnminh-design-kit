@@ -107,5 +107,19 @@
   "context.design.pack.sameFile": "{file} là DESIGN.md của dự án: pack ghi một bản cho gói, hãy chọn --out khác",
   "context.design.pack.foreign": "{file} đã có và không phải bản do design.py pack ghi: không ghi đè (dời nó đi hoặc chọn --out khác)",
   "context.design.pack.mustNote": "Các quy tắc này quy định cách prototype được dựng. Một màn hình, trạng thái, thông báo hay hành vi có hay không vẫn chỉ do spec, anatomy, prototype hoặc gaps.md quyết định.",
-  "context.design.pack.observedItem": "DESIGN.md: mục {sec}: bỏ một ý observed: {text}"
+  "context.design.pack.observedItem": "DESIGN.md: mục {sec}: bỏ một ý observed: {text}",
+  "context.module.file": "# {title}\n\nBản mô tả hiện trạng của phân hệ: đúng với sản phẩm hôm nay, không phải lịch sử thay đổi. Mỗi luật, luồng, câu chữ ghi nguồn ở cuối dòng, vd. (PBI <mã>, D-012). Thay đổi mới đi qua `delta.md` của PBI rồi gộp vào đây (`pbi.py merge`).\n\n<!-- fill: một đoạn. Phân hệ này làm gì, cho persona nào (xem personas.md). -->\n\n## Màn chính\n\n<!-- fill: tên màn, route trong prototype, màn nào là lối vào. -->\n\n## Luồng chuẩn\n\n<!-- fill: các bước của luồng chính và luồng phụ; luồng dài thì trỏ tới flows.json của gói bàn giao. -->\n\n## Luật thường trực\n\n<!-- fill: luật còn hiệu lực, trích nguyên văn hoặc trỏ tới business-rules.md; mỗi dòng có nguồn. -->\n\n## Thuật ngữ\n\n<!-- fill: từ dùng trên giao diện của phân hệ và nghĩa của nó. -->\n\n## PBI đã chạm\n\n<!-- pbi:start -->\n<!-- pbi:end -->\n",
+  "context.pbi.file.pbi": "# PBI {id} · {title}\n\n## Mục tiêu\n\n<!-- fill: một hai câu. PBI giúp persona nào làm được gì. -->\n\n## Phạm vi\n\n<!-- fill: trong phạm vi; ngoài phạm vi. -->\n\n## Truy vết\n\nSinh bởi `pbi.py index`, không sửa tay.\n\n<!-- trace:start -->\n<!-- trace:end -->\n",
+  "context.pbi.file.yeu-cau": "# Yêu cầu gốc · PBI {id}\n\nTrích nguyên văn yêu cầu của PO, BA (giữ cả lỗi chính tả), mỗi đoạn ghi nguồn và ngày. Cách hiểu và lựa chọn khi dựng ghi ở `decisions/`, không ghi ở đây.\n\n<!-- fill: > \"…\" (BA, tài liệu đặc tả, 2026-01-01) -->\n",
+  "context.pbi.file.hoi-dap": "# Hỏi đáp · PBI {id}\n\nCâu hỏi gửi PO, BA và câu trả lời nguyên văn. Câu trả lời dẫn tới một lựa chọn thì ghi quyết định (`decisions.py add`) và điền mã vào cột cuối.\n\n| # | Câu hỏi | Hỏi ai | Trả lời (nguyên văn) | Ngày | Quyết định |\n|---|---|---|---|---|---|\n| Q01 | <!-- fill: câu hỏi --> | | | | |\n",
+  "context.pbi.file.delta": "# Thay đổi theo phân hệ · PBI {id}\n\nPBI này thêm, sửa hay bỏ gì trong từng phân hệ. Mỗi dòng bắt đầu bằng THÊM:, SỬA: hoặc BỎ:, kèm nguồn (FR, D-xxx). Khi bàn giao, gộp từng dòng vào tệp phân hệ, ghi \"(PBI {id}, …)\" ở dòng đã gộp, rồi chạy `pbi.py merge {id}`.\n",
+  "context.pbi.file.delta.module": "## {module}\n\n<!-- fill: - THÊM: … (FR-01) / - SỬA: … (D-012) / - BỎ: … -->\n",
+  "context.pbi.index.title": "# PBI",
+  "context.pbi.index.intro": "Sinh bởi `pbi.py index`. Trạng thái: active (đang làm) → handed-off (đã bàn giao, delta chờ gộp) → merged (delta đã gộp vào phân hệ); dropped (bỏ).",
+  "context.pbi.trace.decisions": "Quyết định",
+  "context.pbi.trace.plans": "Kế hoạch",
+  "context.pbi.trace.handoff": "Gói bàn giao",
+  "context.pbi.trace.modules": "Phân hệ",
+  "context.pbi.trace.figma": "Figma",
+  "context.pbi.trace.none": "chưa có"
 }

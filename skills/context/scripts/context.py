@@ -10,6 +10,7 @@ Commands:
   context.py summary    Print a short digest for agents: filled files, open template prompts, decisions by status,
                         approved decisions that are not yet implemented.
 
+Modules and PBIs (pbi.py, the two-layer context) are checked by check and counted by summary when the project has them.
 DESIGN.md (design.py) is created by init, checked by check and counted by summary; a project without one gets one NOTE.
 
 Never commits, pushes or sends anything.
@@ -25,6 +26,7 @@ sys.path.insert(0, str(HERE))
 from kitconf import load, t  # noqa: E402
 import decisions as dec  # noqa: E402
 import design  # noqa: E402
+import pbi  # noqa: E402
 
 FILES = ("product-overview", "personas", "ux-principles", "business-rules", "constraints")
 PROMPT = "<!-- fill:"
@@ -90,6 +92,10 @@ def cmd_check(cfg, a):
     for ln in dlines:
         print(ln)
     errs += derr
+    plines, perr = pbi.report(cfg)
+    for ln in plines:
+        print(ln)
+    errs += perr
     print("Context OK (%d decisions)" % len(recs) if not errs else "%d error(s)" % errs)
     sys.exit(1 if errs else 0)
 
@@ -115,6 +121,17 @@ def cmd_summary(cfg, a):
     if derrs:
         print("  %d unreadable decision file(s); run check" % len(derrs))
     print(design.summary_line(cfg))
+    mods, _ = pbi.load_modules(cfg)
+    pbis, _ = pbi.load_pbis(cfg)
+    if mods or pbis:
+        st = {}
+        for p in pbis.values():
+            st[p["status"]] = st.get(p["status"], 0) + 1
+        print("Modules: %d; PBIs: %d%s" % (len(mods), len(pbis), ("  " + ", ".join(
+            "%s %d" % (s, st[s]) for s in pbi.STATUSES if s in st)) if st else ""))
+        for p in pbis.values():
+            if p["status"] == "handed-off":
+                print("  handed off, delta not merged: PBI %s %s" % (p["id"], p["title"]))
 
 
 def _run(fn, cfg):
@@ -165,6 +182,16 @@ def selftest():
     design.design_path(cfg).unlink()
     out = _run(cmd_summary, cv)[1]
     assert t(cv, "context.design.summary.none") in out and t(cv, "context.design.summary.none") != t(cfg, "context.design.summary.none"), out
+    # the two layers: counted by summary, a handed-off PBI is a WARN of check, an unknown module an ERROR
+    import argparse
+    _run(lambda c, a: pbi.cmd_module(c, argparse.Namespace(module="acme-web/billing", title="Billing")), cfg)
+    _run(lambda c, a: pbi.cmd_init(c, argparse.Namespace(id="77", title="Invoices", app="acme-web", modules="acme-web/billing",
+                                                         version=None, handoff=None, figma=None, source=None)), cfg)
+    _run(lambda c, a: pbi.cmd_set(c, argparse.Namespace(id="77", status="handed-off", version=None)), cfg)
+    out = _run(cmd_summary, cfg)[1]
+    assert "Modules: 1; PBIs: 1  handed-off 1" in out and "delta not merged: PBI 77" in out, out
+    rc, out = _run(cmd_check, cfg)
+    assert rc == 0 and "WARN: PBI 77 is handed off" in out, out
     shutil.rmtree(d, ignore_errors=True)
     print("context.py selftest OK")
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.27.0 · 2026-12-19
+Product context had one layer: overview, personas, rules and the decision log. What each PBI asked, the PO/BA answers and what it changed sat in plans, handoff packages and decision scopes, with nothing tying them together, and nothing said what a functional area does today. `context` now keeps two layers: modules (the current state of each functional area) and PBI folders (what one work item changes), joined by a merge step at handoff, as living documentation and spec tools such as OpenSpec do.
+
+Added
+- `skills/context/scripts/pbi.py`: `module <app>/<slug>` creates a module file (`modules/<app>/<slug>.md`: screens, flows, standing rules, terms, generated PBI list); `init <id>` creates `pbi/<id>/` with `pbi.md` (app, modules, status, version, handoff, Figma, source; goal, scope, generated trace), `yeu-cau.md` (verbatim requirements), `hoi-dap.md` (PO/BA questions and answers), `delta.md` (ADDED / MODIFIED / REMOVED per module; THÊM / SỬA / BỎ in Vietnamese); `set`, `merge --by` (refuses while a module named in the delta does not cite "PBI <id>"), `index`, `trace`, `list`, `check [--id] [--strict]`. Status: active → handed-off → merged, rework and new versions go back to active, any → dropped.
+- The trace of a PBI lists the decisions whose scope names it or that its handoff package lists (`spec/decisions.md`), the plans that name it, the handoff package and Figma; nothing is copied.
+- Locale templates (`vi`, `en`) for the module and PBI files.
+
+Changed
+- `context.py check` runs the two-layer check (an unknown module or a merged PBI no longer cited is an ERROR; a handed-off PBI not merged is a WARN), `summary` counts modules and PBIs by status. Projects without `modules/` and `pbi/` see no change.
+- `context` SKILL.md: section "Two layers: modules and PBIs". `define` reads the modules in scope and writes the PBI folder; `handoff` step 7 merges the delta into the modules and runs `pbi.py check --id <pbi> --strict` before sending.
+
+Tests: `pbi.py --selftest` (module ids, init, unknown module, trace with a look-alike id, idempotent index, lifecycle, merge refusals, citation lost after merge, new version), `context.py --selftest` (summary and check with the two layers), `tests/e2e.py`.
+
 ## 0.26.0 · 2026-12-19
 shadcn was only the default preset of `adopt`; the React and Vue templates still drew their own shell (Material 3 rail and bottom tab bar) and shipped only Button and Card. shadcn is now the kit default from the first step: a project with no DS of its own starts from the shadcn preset, and every first build and sketch uses shadcn components. Projects that link their own DS keep it.
 
