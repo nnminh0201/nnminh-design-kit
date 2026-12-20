@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.28.0 · 2026-12-20
+The craft checklist (`review` critique, `prototype` step 6b) covered hierarchy, spacing, type and decoration, but not label and value pairs, how many lines a screen draws, images, or how numbers line up, and its hierarchy check never asked whether colour was doing the work. This adds those, from the ideas of *Refactoring UI* (Wathan and Schoger), rewritten in kit words and cited by chapter name; the book text was not read, only a public chapter summary (see `NOTICE`).
+
+Added
+- `skills/review/references/craft.md` tier B: `CR-33` labels serve the value, `CR-34` borders come last (space, then surface, then elevation, then a line), `CR-35` images keep their size and their text (overlay under text, no scaled-up bitmaps, fixed frame for uploaded images), `CR-36` numbers and mixed sizes line up (right-aligned figures, shared baseline). Two rows in the AI slop signs table (label and value alike, a border on everything).
+
+Changed
+- `CR-22`: the squint test is repeated in greyscale, and asks whether a quieter neighbour is the fix. `CR-23`: a title is not sized by its tag level. `CR-27`: a destructive action that is not the main job of the screen takes a quiet variant; the solid danger variant waits for the confirmation step. `CR-28`: minor links need not take the loud link colour. `CR-29`: no plain grey text on a coloured surface, and no transparency to fade text. `CR-30`: headings use their own tighter line-height token; letter spacing belongs to the type role. `CR-32`: shadows come from the DS elevation steps, and a higher step means closer or actionable.
+- `NOTICE`: *Refactoring UI* moves from "not used" to "ideas only, chapter names, read through a summary"; the note on the Wathan and Schoger attributions now asks which ideas come from the free article and which only from the book.
+- Craft findings are still capped at Should fix, never ask for a value outside the DS and never add a rule. No change to `validation.py craft`: the new items are judged by eye (tier B).
+
+Tests: `tests/e2e.py` (craft.md has `CR-01` to `CR-09` and `CR-20` to `CR-36` once each, 17 tier B items with the four labels, the slop table maps to defined codes, no line quotes more than 25 words, `NOTICE` names Refactoring UI, version 0.28.0).
+
 ## 0.27.0 · 2026-12-19
 Product context had one layer: overview, personas, rules and the decision log. What each PBI asked, the PO/BA answers and what it changed sat in plans, handoff packages and decision scopes, with nothing tying them together, and nothing said what a functional area does today. `context` now keeps two layers: modules (the current state of each functional area) and PBI folders (what one work item changes), joined by a merge step at handoff, as living documentation and spec tools such as OpenSpec do.
 

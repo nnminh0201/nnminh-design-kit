@@ -1,7 +1,7 @@
 # Craft checklist (visual craft inside the DS)
 
-Drawn from Butterick's *Practical Typography*, Laws of UX, WCAG 2.2 (W3C), the impeccable skill (`pbakaus/impeccable`, Apache-2.0, commit `66b4191`) and Wathan and Schoger, "7 Practical Tips for Cheating at Design"; except where noted, ideas rewritten in kit words for prototypes built with a DS (short phrases may echo a source). Credit and licence check: [NOTICE](NOTICE).
-Attributions to Wathan and Schoger (CR-22, CR-23, CR-24, CR-27, CR-29) follow the principle names in the design spec and have not been checked against the article text. A human check should also confirm that each of these ideas comes from the free article and not from a paid book.
+Drawn from Butterick's *Practical Typography*, Laws of UX, WCAG 2.2 (W3C), the impeccable skill (`pbakaus/impeccable`, Apache-2.0, commit `66b4191`), Wathan and Schoger, "7 Practical Tips for Cheating at Design", and the book *Refactoring UI* by the same authors; except where noted, ideas rewritten in kit words for prototypes built with a DS (short phrases may echo a source). Credit and licence check: [NOTICE](NOTICE).
+Attributions to Wathan and Schoger (CR-22, CR-23, CR-24, CR-27, CR-29) follow the principle names in the design spec and have not been checked against the article text. A human check should also confirm which of these ideas come from the free article and which only from the book. The *Refactoring UI* items (CR-33 to CR-36 and the added lines in CR-22, CR-23, CR-27 to CR-30 and CR-32) cite the book's chapter names, read through a public chapter summary and not the book text: the chapter is a pointer, not a checked page.
 Read it in the critique mode of `review` ([critique.md](critique.md), with [heuristics-rubric.md](heuristics-rubric.md)) and in the craft pass of `prototype`. The measure for tier A is `validation.py craft` of `validate`.
 Craft judges hierarchy, spacing, alignment, density and typography **inside the DS**: every fix is made of DS components and tokens. Craft never proposes a colour, font, radius, shadow or value the DS does not have, and it never edits the app. When the right fix needs a step the DS lacks, write that the DS has no such step and leave the decision to the DS owner.
 
@@ -53,15 +53,15 @@ Judge these by eye on the rendered screen, one status each. Each item names its 
 
 ### CR-22 One focal point per region
 - **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design" (hierarchy); Impeccable, critique rubric (one primary element, a few secondary, the rest quiet). (attribution unchecked)
-- **How to check:** squint test: in each region, can you point at the one thing that leads in under a second?
+- **How to check:** squint test: in each region, can you point at the one thing that leads in under a second? Do it again with colour taken away (a greyscale view of the screenshot): if the lead element is lost, colour was carrying the hierarchy, not size, weight and space. Also ask whether a quieter neighbour, not a louder lead, is the fix (Wathan and Schoger, *Refactoring UI*, ch. 2).
 - **Fail signs:** a row of identical blocks with nothing leading; two elements of the same size and weight competing for first look; a page built only from identical cards, each with an icon, a title and a line of text.
 - **Fix with DS components:** give the lead element the DS heading or display type role and the others the body or caption role; use the DS emphasis variant of the component (a featured card variant) only where the DS has one.
 
 ### CR-23 Visual hierarchy
 - **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design"; Impeccable, hierarchy (typeset: heading, body, label and metadata roles tell apart at a glance). (attribution unchecked)
 - **How to check:** order the elements by importance, then by how loud they look (size, weight, colour). The two orders match. Adjacent roles are not so close that they read as one.
-- **Fail signs:** everything at one weight; a label louder than the value it names; a small eyebrow or kicker above every heading; two text roles one step apart doing different jobs.
-- **Fix with DS components:** the DS type roles (`--acme-font-size-*`, `--acme-font-weight-*`) and text colour tokens in their documented order; drop a decorative label rather than add a new size.
+- **Fail signs:** everything at one weight; a label louder than the value it names; a small eyebrow or kicker above every heading; two text roles one step apart doing different jobs; a title sized by its tag level (`h1`, `h2`) when the content next to it should lead.
+- **Fix with DS components:** the DS type roles (`--acme-font-size-*`, `--acme-font-weight-*`) and text colour tokens in their documented order; drop a decorative label rather than add a new size. The tag level stays right for assistive tech; only the DS type role changes how it looks (*Refactoring UI*, ch. 2, visual against document hierarchy).
 
 ### CR-24 Spacing rhythm
 - **Source:** Impeccable, spatial (`layout.md`: a documented spacing scale, gaps that vary on purpose); Wathan and Schoger, "7 Practical Tips for Cheating at Design". (attribution unchecked)
@@ -84,26 +84,26 @@ Judge these by eye on the rendered screen, one status each. Each item names its 
 ### CR-27 Button weight
 - **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design" (hierarchy of actions); Impeccable, critique rubric (one primary action, one or two secondary, the rest in a menu). (attribution unchecked)
 - **How to check:** in each region or dialog, find the primary action. There is one, it looks the strongest, and the other actions are visibly quieter.
-- **Fail signs:** equal-looking buttons side by side; two primary buttons in one region; a destructive action as loud as the main one.
-- **Fix with DS components:** the DS button variants in order: primary for the one main action, secondary or outline for the next, ghost or link for the rest, the DS danger variant for a destructive one.
+- **Fail signs:** equal-looking buttons side by side; two primary buttons in one region; a destructive action as loud as the main one; a solid danger button on a screen where deleting is not the main job.
+- **Fix with DS components:** the DS button variants in order: primary for the one main action, secondary or outline for the next, ghost or link for the rest, the DS danger variant for a destructive one. A destructive action that is not the main job of the screen takes a quiet variant, and the solid danger variant waits for the confirmation step (*Refactoring UI*, ch. 2, action hierarchy).
 
 ### CR-28 Same role, same look
 - **Source:** Laws of UX, Law of Similarity.
 - **How to check:** elements that do the same job look the same on this screen and across the screens you saw; elements that do different jobs do not look alike (a link is not styled like body text).
-- **Fail signs:** two status labels drawn two ways; a clickable card that looks like a static one; a link with body-text colour and no underline.
-- **Fix with DS components:** the one DS component for each role (`acme-badge`, `acme-link`, `acme-card`) with its documented variants.
+- **Fail signs:** two status labels drawn two ways; a clickable card that looks like a static one; a link with body-text colour and no underline; every minor link in the loud link colour so the main action no longer stands out.
+- **Fix with DS components:** the one DS component for each role (`acme-badge`, `acme-link`, `acme-card`) with its documented variants; for a minor link the DS quiet or inline link variant where the DS has one (*Refactoring UI*, ch. 4, not every link needs a colour).
 
 ### CR-29 De-emphasise with a quieter token
 - **Source:** Wathan and Schoger, "7 Practical Tips for Cheating at Design". (attribution unchecked)
 - **How to check:** secondary text (meta lines, help text, captions) is quieter through colour or weight from the DS, not only through a smaller size.
-- **Fail signs:** a tiny font for every secondary line; small text that is hard to read while still competing in colour; a size below the DS caption role.
-- **Fix with DS components:** where the DS has one, the secondary or muted text colour token, and the DS caption role; keep the size on the scale.
+- **Fail signs:** a tiny font for every secondary line; small text that is hard to read while still competing in colour; a size below the DS caption role; plain grey text on a coloured surface; transparency (`opacity`, an alpha colour) used to fade text instead of a text token.
+- **Fix with DS components:** where the DS has one, the secondary or muted text colour token, and the DS caption role; keep the size on the scale. On a coloured surface take the text token the DS pairs with that surface (*Refactoring UI*, ch. 2): a faded copy of the neutral grey does not follow theme, mode or brand.
 
 ### CR-30 Text blocks
 - **Source:** Butterick, *Practical Typography* ("Typography in ten minutes", "Summary of key rules": line length, line spacing, centred text used sparingly, all caps only for short text); Impeccable, typeset.
 - **How to check:** paragraphs are left-aligned, use the DS line-height token of their role, and body text is never set in all caps. Centred text is kept for short blocks (a heading, an empty-state line).
-- **Fail signs:** centred paragraphs of three lines or more; justified text with uneven gaps; a body block in all caps; a line height set by hand.
-- **Fix with DS components:** the DS body text role with its line-height token; left alignment; keep all caps for short labels where the DS defines it.
+- **Fail signs:** centred paragraphs of three lines or more; justified text with uneven gaps; a body block in all caps; a line height set by hand; a large heading set with the line height of body text; letter spacing set by hand.
+- **Fix with DS components:** the DS body text role with its line-height token; left alignment; keep all caps for short labels where the DS defines it. A heading takes the line-height token of its own heading role, tighter than body text (*Refactoring UI*, ch. 4, line height is proportional). Letter spacing belongs to the DS type role; check Vietnamese capitals with diacritics before widening them.
 
 ### CR-31 An icon earns its place
 - **Source:** Impeccable, AI slop signs (`craft-floor.md`: glyph or emoji icons); WCAG 2.2 SC 1.1.1 Non-text Content (decorative content is hidden from assistive tech).
@@ -115,7 +115,31 @@ Judge these by eye on the rendered screen, one status each. Each item names its 
 - **Source:** Impeccable, AI slop signs (`craft-floor.md`: gradient text, glow halos, glass as decoration, one-sided accent bars, ornamental numbers and chrome).
 - **How to check:** each gradient, glow, shadow, tint and accent colour on the screen tells something (state, elevation, selection, category). If you remove it and nothing is lost, it is decoration.
 - **Fail signs:** gradient or glow on many elements; an accent bar on one edge of every card; shadows on everything; section numbers with no sequence; charts or rings that fill the place of real content.
-- **Fix with DS components:** the DS elevation and colour tokens only where they carry meaning (the DS selected or status variants); remove the rest. Never add a gradient, glow or shadow the DS does not define.
+- **Fix with DS components:** the DS elevation and colour tokens only where they carry meaning (the DS selected or status variants); remove the rest. Never add a gradient, glow or shadow the DS does not define. A shadow comes from the DS elevation steps, and a higher step means the thing is closer to the user or can be moved or opened; a raised card that cannot be acted on has no business at a high step (*Refactoring UI*, ch. 6).
+
+### CR-33 Labels serve the value
+- **Source:** Wathan and Schoger, *Refactoring UI*, ch. 2 (labels). (attribution from a chapter summary, unchecked)
+- **How to check:** look at every label and value pair (a detail list, a profile, a stat). Could the value carry its own meaning, so the label is not needed? Where a label stays, is it quieter than the value?
+- **Fail signs:** a column of label then colon then value pairs in one size, weight and colour; a label as loud as the value; a label that only repeats what the value already says.
+- **Fix with DS components:** fold the context into the value ("3 seats left" in place of "Seats: 3"); where a label stays, the DS caption or secondary text role for the label and the body or strong role for the value.
+
+### CR-34 Borders come last
+- **Source:** Wathan and Schoger, *Refactoring UI*, ch. 8 (fewer borders). (attribution from a chapter summary, unchecked) Relates to CR-21.
+- **How to check:** for each line that separates two things, ask whether space, a different surface step or an elevation step would separate them as well.
+- **Fail signs:** a border on every card, row, input and panel; a divider between list items that already have clear gaps; borders and shadows stacked on one element; a box drawn only to group two things that sit apart.
+- **Fix with DS components:** the DS space tokens between groups first, then the DS surface or background steps, then the DS elevation step, and the DS divider or border only where none of them is enough (a table, a field edge).
+
+### CR-35 Images keep their size and their text
+- **Source:** Wathan and Schoger, *Refactoring UI*, ch. 7 (text on images, intended size, user-uploaded images). (attribution from a chapter summary, unchecked)
+- **How to check:** look at every image and every icon. Text laid on an image reads the same on a light and a dark photo. No bitmap or small icon is blown up past its natural size. A picture a user can upload sits in a fixed frame.
+- **Fail signs:** text straight on a photo with no overlay; a small icon scaled up to fill a block; a screenshot shrunk until its text cannot be read; an uploaded image that stretches the layout or fades into the page background.
+- **Fix with DS components:** a DS overlay or scrim token under the text; a bigger icon placed inside a DS shape in place of a scaled glyph; the DS media or avatar frame with a fixed ratio and `object-fit`; for a pale uploaded image, a DS inner edge or elevation step in place of a new border colour.
+
+### CR-36 Numbers and mixed sizes line up
+- **Source:** Wathan and Schoger, *Refactoring UI*, ch. 4 (alignment, baseline). (attribution from a chapter summary, unchecked)
+- **How to check:** in a table or list with numbers, do the figures line up on the right (or on the decimal point), so sizes can be compared at a glance? Where two text sizes sit on one line (a big figure and its unit), do they share a baseline?
+- **Fail signs:** a column of amounts left-aligned and of different widths; a unit or label centred on a large figure instead of sitting on its baseline; digits that change width from row to row.
+- **Fix with DS components:** the DS table cell alignment for numbers and the DS tabular figures where the DS defines them; baseline alignment (`align-items: baseline`) in the layout, with the DS type roles of the two sizes.
 
 ## Tier C. Project taste
 
@@ -144,6 +168,8 @@ Signs that a screen was assembled from defaults, from the Impeccable lists (craf
 | Charts, rings or soft boxes that fill the place of real content | CR-32 | A sparkline or progress ring with no real value behind it |
 | Everything centred | CR-03, CR-30 | Centred paragraphs, forms and lists; left edges that do not line up |
 | Equal-looking buttons | CR-27 | Two or more actions in one region with the same variant |
+| Label and value in the same size and weight | CR-33, CR-23 | A column of label colon value pairs where nothing separates the two |
+| A border on everything | CR-34, CR-21 | Lines around every card, row and input where space or a surface step would do |
 | Spacing that is the same everywhere | CR-05, CR-24 | One gap value between every element; groups do not separate |
 
 ## Status and severity

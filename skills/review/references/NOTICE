@@ -8,8 +8,8 @@ skill is vendored or enabled. Impeccable material is Apache-2.0 and credited bel
 
 Attributions to Wathan and Schoger (CR-22, CR-23, CR-24, CR-27, CR-29) follow the
 principle names in the design spec and have not been checked against the article
-text. A human check should also confirm that each of these ideas comes from the
-free article and not from a paid book.
+text. A human check should also confirm which of these ideas come from the free
+article and which only from the paid book Refactoring UI.
 
 | Source | Use | Licence check |
 |---|---|---|
@@ -18,6 +18,7 @@ free article and not from a paid book.
 | WCAG 2.2 (W3C) | CR-08, CR-09, CR-31 | Criterion numbers and names only (SC 1.4.3 Contrast (Minimum), SC 2.5.8 Target Size (Minimum), SC 1.1.1 Non-text Content) |
 | Impeccable (pbakaus/impeccable, Apache-2.0) | CR-06 note, CR-20 to CR-25, CR-27, CR-30 to CR-32, AI slop signs | See below |
 | Wathan and Schoger, "7 Practical Tips for Cheating at Design" | CR-22, CR-23, CR-24, CR-27, CR-29 | Free article, not read for this work: principle names only, attribution unchecked, see the note above |
+| Wathan and Schoger, *Refactoring UI* (paid book) | CR-33 to CR-36; added lines in CR-22, CR-23, CR-27, CR-28, CR-29, CR-30, CR-32 | Ideas only, rewritten in kit words, cited by chapter name (ch. 2 hierarchy, ch. 4 text, ch. 6 depth, ch. 7 images, ch. 8 finishing touches). Read through a public chapter summary (Bookey, cdn.bookey.app, 2026-12-20), not the book text: no page, quote, figure or example is copied, and the summary file is not stored in the repository. Chapter names are pointers, not checked pages |
 
 Impeccable
   Repository: https://github.com/pbakaus/impeccable
@@ -36,5 +37,5 @@ Impeccable
   system (short phrases may echo the files); thresholds, commands and
   wording are the kit's own.
 
-Not used: Refactoring UI (book), Universal Principles of Design, taste-skill,
-ui-ux-pro-max, frontend-design. No PDF or reposted copy of a paid book.
+Not used: Universal Principles of Design, taste-skill,
+ui-ux-pro-max, frontend-design. No PDF or reposted copy of a paid book is stored here, and the Refactoring UI book text itself was not read.
