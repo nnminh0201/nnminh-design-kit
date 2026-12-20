@@ -16,13 +16,14 @@
 // (ids, data-testid, aria-label) of visible elements inside the content root: the first selector of the list that
 // matches (plan / config contentRoot), never the shell around it.
 // --shots-only: only a screenshot of each view (no page checks, focus, axe or flows); --only limits it to those screen ids.
-// --craft: like --shots-only, but no screenshot either: every view gets item.craft = {regions, rendered, scale}, raw facts
+// --craft: like --shots-only, but no screenshot either: every view gets item.craft = {regions, rendered, scale, slop}, raw facts
 // for validation.py craft (which judges them against ds.json > craft; no threshold is written here). A region is a
 // landmark, section, dialog, a DS card root or a direct child of the content root (--craft-regions: these selectors
 // instead), each element counted in its innermost region; per region: distinct font sizes and weights of text, left edges
 // of blocks stacked in one parent, characters per line of text blocks that wrap onto two or more lines, gaps between the
 // region's blocks and inside them, space above and below each heading. rendered: font sizes, spacings and radii in px;
-// scale: the custom properties on :root with each --craft-roles prefix, resolved to px. Hidden (hidden, display:none,
+// scale: the custom properties on :root with each --craft-roles prefix, resolved to px. slop: nested DS cards, side-stripe
+// borders and overshooting easing (CR-10 to CR-12, see craftFacts). Hidden (hidden, display:none,
 // visibility:hidden, opacity:0), zero-size and off-canvas elements add nothing; a block aligned to the right edge of its
 // parent's content box (auto margin-left, no written one) is no left edge.
 // --parity: no axe or focus check; every view also records a snapshot (visible text lines, interactive elements by
@@ -421,7 +422,8 @@ async function openPage(ctx, route, mode, prepare, errors, reload) {
 // Craft facts of a view (validate.js --craft, judged by validation.py craft). Facts only: no threshold is applied here.
 // roles: {fontSize, space, radius} -> custom property prefix (null or missing: that scale is unknown); regions: selectors
 // that replace the default region list, or null. Returns {regions: [{sel, sizes, weights, columns, measures, groups,
-// headings}], rendered: {fontSize, space, radius: [{px, sel}]}, scale: {fontSize, space, radius: [px] | null}}.
+// headings}], rendered: {fontSize, space, radius: [{px, sel}]}, scale: {fontSize, space, radius: [px] | null},
+// slop: {cards, stripes, bounce: {checked, found: [{sel, fn?}]}}}.
 async function craftFacts(page, roles, regions) {
   return withRegions(page, ({ spec, roles, regionSels }, regionsOf) => {
     const r1 = v => Math.round(v * 100) / 100;
@@ -584,13 +586,43 @@ async function craftFacts(page, roles, regions) {
       scale[kind] = vals.length ? [...new Set(vals)].sort((a, b) => a - b) : null;
     }
     probe.remove();
+    // slop facts (CR-10 to CR-12), per view: DS cards nested in a DS card, side-stripe borders (one left or right edge of 3 px or
+    // more on a box at least 120 x 32 px, outside navigation, tabs, menus and quotes), and cubic-bezier easing that overshoots (a
+    // control point outside 0..1) and is no custom property of :root (a DS motion token is the DS's own choice). checked = the
+    // elements looked at (cards, boxes with a visible border, elements that animate); found = those that fail, at most 20 each.
+    const slop = { cards: { checked: 0, found: [] }, stripes: { checked: 0, found: [] }, bounce: { checked: 0, found: [] } };
+    const BEZ = /cubic-bezier\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)/g;
+    const bezKey = m => m.slice(1, 5).map(x => r1(Number(x))).join(',');
+    const dsBez = new Set([...names].flatMap(n => [...rootCs.getPropertyValue(n).matchAll(BEZ)].map(bezKey)));
+    const QUIET = 'nav, [role=navigation], [role=tablist], [role=tab], [role=menu], [role=listbox], blockquote';
+    const add = (kind, bad, el, extra) => { slop[kind].checked++; if (bad && slop[kind].found.length < 20) slop[kind].found.push(Object.assign({ sel: label(el) }, extra || {})); };
+    for (const el of seen) {
+      if (!shown(el)) continue;
+      const s = getComputedStyle(el);
+      if (isCard(el)) {
+        let up = el.parentElement;
+        while (up && !(isCard(up) && shown(up))) up = up.parentElement;
+        add('cards', !!up, el);
+      }
+      const bw = ['Top', 'Right', 'Bottom', 'Left'].map(k => s['border' + k + 'Style'] === 'none' ? 0 : parseFloat(s['border' + k + 'Width']) || 0);
+      if (bw.some(w => w > 0)) {
+        const b = el.getBoundingClientRect(), side = bw[1] >= 3 && !bw[3] ? 1 : bw[3] >= 3 && !bw[1] ? 3 : -1;
+        add('stripes', side >= 0 && !bw[0] && !bw[2] && b.width >= 120 && b.height >= 32 && !el.closest(QUIET), el);
+      }
+      const timed = d => d.split(',').some(x => parseFloat(x) > 0);
+      if (timed(s.transitionDuration) || timed(s.animationDuration)) {
+        const over = [...(s.transitionTimingFunction + ',' + s.animationTimingFunction).matchAll(BEZ)]
+          .filter(m => [m[2], m[4]].some(y => Number(y) < 0 || Number(y) > 1) && !dsBez.has(bezKey(m))).map(m => m[0]);
+        add('bounce', over.length > 0, el, { fn: over[0] || '' });
+      }
+    }
     const out = [];
     for (const f of facts.values()) {
       const r = Object.assign({}, f, { sizes: [...f.sizes].sort((a, b) => a - b), weights: [...f.weights].sort((a, b) => a - b) });
       if (r.sizes.length || r.columns.length || r.measures.length || r.groups || r.headings.length) out.push(r);
     }
     const list = m => [...m].map(([px, sel]) => ({ px, sel })).sort((a, b) => a.px - b.px);
-    return { regions: out, rendered: { fontSize: list(rendered.fontSize), space: list(rendered.space), radius: list(rendered.radius) }, scale };
+    return { regions: out, rendered: { fontSize: list(rendered.fontSize), space: list(rendered.space), radius: list(rendered.radius) }, scale, slop };
   }, { spec: ROOT, roles: CRAFT_ROLES || {}, regionSels: Array.isArray(CRAFT_REGIONS) && CRAFT_REGIONS.length ? CRAFT_REGIONS : null });
 }
 

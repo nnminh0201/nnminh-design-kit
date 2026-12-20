@@ -135,13 +135,13 @@ def craft_text_checks():
     check(cm.is_file(), "review: references/craft.md exists")
     text = cm.read_text(encoding="utf-8")
     lines = text.split("\n")
-    want = ["CR-%02d" % i for i in range(1, 10)] + ["CR-%02d" % i for i in range(20, 37)]
+    want = ["CR-%02d" % i for i in range(1, 13)] + ["CR-%02d" % i for i in range(20, 37)]
     keys = [m.group(1) for ln in lines for m in [re.match(r"^\| (CR-\d\d) \|", ln) or re.match(r"^### (CR-\d\d)\b", ln)] if m]
-    check(sorted(keys) == sorted(want), "craft.md: CR-01..CR-09 and CR-20..CR-36 each once as a row key", str(keys))
+    check(sorted(keys) == sorted(want), "craft.md: CR-01..CR-12 and CR-20..CR-36 each once as a row key", str(keys))
     out = run([PY, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import validation; print(','.join(validation.CRAFT_CODES))",
                S / "validate/scripts"], KIT)
     codes = out.strip().splitlines()[-1].split(",")
-    yes = [c[1] for c in (re.split(r"\s*\|\s*", ln.strip()) for ln in lines if re.match(r"^\| CR-0\d \|", ln)) if c[3] == "yes"]
+    yes = [c[1] for c in (re.split(r"\s*\|\s*", ln.strip()) for ln in lines if re.match(r"^\| CR-[01]\d \|", ln)) if c[3] == "yes"]
     check(yes == codes, "craft.md: the tier A rows marked yes are exactly validation.CRAFT_CODES", str(yes) + " vs " + str(codes))
     blocks = re.split(r"\n(?=#{2,3} )", text)
     tb = [b for b in blocks if re.match(r"### CR-(2\d|3[0-6])\b", b)]
@@ -338,8 +338,8 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.28.1"] * 3 and "## 0.28.1" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.28.1 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.29.0"] * 3 and "## 0.29.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.29.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     # shadcn is the kit default: preset of adopt, shell of the react and vue templates, rule in kickoff/prototype/explore
     T = KIT / "templates"
     rs, vs = (T / "react/src/components/AppShell.tsx").read_text(), (T / "vue/src/components/AppShell.vue").read_text()
@@ -1296,13 +1296,13 @@ def main():
                   "validation.py snap: a view with no shot is named in one ERROR line; the shots that worked are kept", out)
         finally:
             srv2.shutdown()
-        # validation.py craft: facts from validate.js --craft, judged in Python (CR-01..CR-07). Inline px: a fixture, not a DS page.
+        # validation.py craft: facts from validate.js --craft, judged in Python (CR-01..CR-07, CR-10..CR-12). Inline px: a fixture, not a DS page.
         cf = d / "craft"
         long_txt = ("Craft fixture text that wraps onto many lines so the measure has a real paragraph to read here. " * 5).strip()
         write(cf / "index.html", "<!doctype html><html lang=\"en\"><head><title>craft</title><style>\n"
               "body{margin:0;font-family:sans-serif;font-size:16px} main{padding:0 20px} section>*,section>*>*{margin:0}\n"
               ".mono{font-family:monospace;font-size:14px} .wrap{width:600px;margin:0 auto}\n"
-              ":root{--acme-num-spacing-4:4px;--acme-num-spacing-8:8px}</style></head><body><main>\n"
+              ":root{--acme-num-spacing-4:4px;--acme-num-spacing-8:8px;--acme-ease-spring:cubic-bezier(.2,1.4,.4,1)}</style></head><body><main>\n"
               "<section id=\"bad\">\n"
               " <div id=\"sizes\"><div style=\"font-size:12px\">Twelve</div><div style=\"font-size:14px\">Fourteen</div>"
               "<div style=\"font-size:16px\">Sixteen</div><div style=\"font-size:20px\">Twenty</div><div style=\"font-size:28px\">Big</div></div>\n"
@@ -1322,6 +1322,14 @@ def main():
               " <h2 id=\"airy\" style=\"font-size:20px;margin:24px 0 8px\">Airy heading</h2>\n"
               " <p class=\"mono\">Short closing line.</p>\n"
               "</section>\n"
+              "<section id=\"slop\">\n"
+              " <div class=\"x-card\" style=\"border:1px solid #ccc;padding:8px\"><div class=\"x-card\" style=\"border:1px solid #ccc;padding:8px\">Inner card</div></div>\n"
+              " <div id=\"stripe\" style=\"border-left:4px solid #06f;padding:8px;width:300px;height:40px;box-sizing:border-box\">Accent stripe</div>\n"
+              " <nav><div id=\"navitem\" style=\"border-left:4px solid #06f;padding:8px;width:300px;height:40px;box-sizing:border-box\">Active nav item</div></nav>\n"
+              " <div id=\"bouncy\" style=\"transition:transform 200ms cubic-bezier(.34,1.56,.64,1)\">Bouncy</div>\n"
+              " <div id=\"smooth\" style=\"transition:transform 200ms cubic-bezier(.4,0,.2,1)\">Smooth</div>\n"
+              " <div id=\"spring\" style=\"transition:transform 200ms var(--acme-ease-spring)\">DS spring token</div>\n"
+              "</section>\n"
               "<section id=\"mixedsec\">\n"
               " <div id=\"mixed\">Name:<p id=\"para\">" + long_txt + "</p></div>\n"
               " <div class=\"wrap\">Centred container</div>\n"
@@ -1340,6 +1348,12 @@ def main():
             st = {r["code"]: r["status"] for r in cjson.get("rows", [])}
             check(all(st.get(c) == "Partly" for c in ("CR-01", "CR-02", "CR-03", "CR-04", "CR-06")),
                   "validation.py craft: the bad section fails CR-01..04 and CR-06, the clean one passes (Partly)", json.dumps(cjson)[:3000])
+            rows3 = {r["code"]: r for r in cjson.get("rows", [])}
+            check(all(rows3[c]["status"] == "Partly" and rows3[c]["failed"] == 2 for c in ("CR-10", "CR-11", "CR-12"))
+                  and "bouncy" in rows3["CR-12"]["places"][0] and "navitem" not in " ".join(rows3["CR-11"]["places"])
+                  and "spring" not in " ".join(rows3["CR-12"]["places"]) and "stripe" in rows3["CR-11"]["places"][0],
+                  "validate.js --craft: nested DS card, side stripe (not in nav), overshooting easing (not a DS token) each fail once per view, two views (CR-10..CR-12)",
+                  json.dumps({c: rows3[c] for c in ("CR-10", "CR-11", "CR-12")}))
             views = cjson.get("views", [])
             regs = [r for v in views for r in v.get("regions", [])]
             check(len(views) == 2 and regs and not any(99 in r.get("sizes", []) or 77 in r.get("sizes", []) for r in regs),
@@ -1364,7 +1378,7 @@ def main():
             out = run(CR, d)
             cjson = json.loads(sorted(cdir.glob("craft/*/craft.json"))[-1].read_text())
             st = {r["code"]: r["status"] for r in cjson["rows"]}
-            check(all(st[c] == "N/A" for c in ("CR-01", "CR-02", "CR-03", "CR-04", "CR-05", "CR-06")) and st["CR-07"] == "Can't tell",
+            check(all(st[c] == "N/A" for c in ("CR-01", "CR-02", "CR-03", "CR-04", "CR-05", "CR-06", "CR-10", "CR-11", "CR-12")) and st["CR-07"] == "Can't tell",
                   "validation.py craft: an empty page (only hidden content) is N/A, never Pass", json.dumps(cjson["rows"]))
             out = run(CR + ["--screens", "S99"], d, expect=1)
             check("ERROR" in out and "S99" in out, "validation.py craft --screens: an id that is not in the plan stops with an ERROR line", out)

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.29.0 · 2026-12-20
+The craft pass judged the "AI slop" signs by eye only. Impeccable ships a detector that finds the mechanical ones without a model; the kit now measures three of them in `validation.py craft`, so the pass finds them every time and the agent spends no tokens looking.
+
+Added
+- `validation.py craft` rows `CR-10` (a DS card inside a DS card), `CR-11` (a side-stripe border: one left or right edge of 3 px or more on a box of at least 120 x 32 px, outside navigation, tabs, menus and quotes) and `CR-12` (an element that animates with a `cubic-bezier` whose control points leave 0 to 1 and that is no custom property of `:root`, so a bounce token of the DS is the DS's own choice). Facts come from `validate.js --craft` (`item.craft.slop`). They have no `ds.json > craft` key: any one found fails, a screen with nothing to check is N/A.
+- `craft.md` tier A rows for the three codes, with the slop table and CR-21 / CR-32 pointing at them; `critique.md` and `validate/SKILL.md` name the new range; English and Vietnamese strings.
+
+Not changed: a craft finding is still Should fix at most and never asks for a value outside the DS. Heading levels that skip are left to axe (`heading-order`), not measured twice.
+
+Tests: `validation.py --selftest` (judging of the three rows), `tests/e2e.py` (a fixture with a nested card, a side stripe, a nav item with a stripe that must pass, a bouncy easing, a smooth easing and a DS spring token that must pass; `craft.md` lists `CR-01` to `CR-12`; version 0.29.0).
+
 ## 0.28.1 · 2026-12-20
 Skills cost tokens twice: the frontmatter description of every skill sits in the system prompt of every session, and the whole `SKILL.md` body is loaded each time a skill runs. Three descriptions were over the 1024-character limit of the Agent Skills format (`review` 2078, `context` 1087, `adopt` 1025), and four bodies held long parts that only some runs need. This follows the pattern of the popular UI skills (a thin `SKILL.md`, long guidance in references read on demand).
 

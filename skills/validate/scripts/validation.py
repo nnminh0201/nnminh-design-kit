@@ -116,7 +116,7 @@ Every command takes --dir <folder>: plan, runs and baseline there instead of <pa
       named). It only reports: no pass or fail, no score, nothing is adjusted and the baseline is not touched. The pairs are
       before/after (default) and figma/after; any other pair stops with ERROR. Without Pillow the file is written with n/a.
   validation.py craft --app <id> [--screens S01,S02] [--viewports 1280,390] [--url U] [--json <results.json>] [--artifacts <dir>]
-      Measure the craft items CR-01 to CR-07 for review critique and prototype step 6b: validate.js --craft collects facts
+      Measure the craft items CR-01 to CR-07 and CR-10 to CR-12 for review critique and prototype step 6b: validate.js --craft collects facts
       per screen, state and width (first DS mode; font sizes and weights per region, left edges, characters per line of
       text that wraps, gaps, space around headings, rendered values and the DS scale of tokens.roles), and this script
       judges them against ds.json > craft (kit defaults for the keys it does not declare: "default" in the report).
@@ -1817,7 +1817,8 @@ def cmd_parity(cfg, a):
 # Pure functions: no browser, no I/O. validate.js collects raw facts per view (sizes, weights, edges, gaps); the limits
 # come from kitconf.craft_limits (ds.json > craft over the kit defaults), so no threshold is written in JS.
 
-CRAFT_CODES = ("CR-01", "CR-02", "CR-03", "CR-04", "CR-05", "CR-06", "CR-07")
+CRAFT_CODES = ("CR-01", "CR-02", "CR-03", "CR-04", "CR-05", "CR-06", "CR-07", "CR-10", "CR-11", "CR-12")
+CRAFT_NO_KEY = ("CR-07", "CR-10", "CR-11", "CR-12")   # rows with no ds.json > craft key: the report writes no "default" beside them
 CRAFT_SCALE_TOLERANCE = 0.5          # px: a rendered value this close to a DS scale value is on the scale
 CRAFT_PLACES = 3                     # places listed per row; the counts always cover every check
 CRAFT_ROLES = {"fontSize": "fontSize", "space": "spacing", "radius": "radius"}   # fact kind -> tokens.roles name
@@ -1888,6 +1889,19 @@ def _craft_scale_row(views, source):
             "source": "default"}
 
 
+def _craft_slop_row(code, kind, views):
+    """CR-10 nested DS cards, CR-11 side-stripe borders, CR-12 overshooting easing: facts view.slop.<kind> = {checked, found}.
+    Every fact that is found fails; the rest of the checked ones pass. No limit key: any one fails, whatever the DS."""
+    checks = []
+    for v in views or []:
+        f = ((v.get("slop") or {}).get(kind)) or {}
+        found = f.get("found") or []
+        n = max(int(f.get("checked") or 0), len(found))
+        checks += [(True, "%s: %s" % (_craft_where(v, x.get("sel", "")), x["fn"]) if x.get("fn") else _craft_where(v, x.get("sel", ""))) for x in found]
+        checks += [(False, "")] * (n - len(found))
+    return _craft_row(code, "none", "default", checks)
+
+
 def craft_judge(views, limits, source):
     """One row per code of CRAFT_CODES, in that order, always. views = the facts of validate.js --craft (one dict per
     screen, state, width and mode); limits = kitconf.craft_limits(cfg)[0]; source = its [1] (key -> "default"|"ds.json").
@@ -1931,6 +1945,9 @@ def craft_judge(views, limits, source):
         _craft_row("CR-05", ">= %sx" % _num(limits["groupGapRatio"]), _craft_source(s, "groupGapRatio"), c5),
         _craft_row("CR-06", "above >= %.1fx below" % limits["headingGapRatio"], _craft_source(s, "headingGapRatio"), c6),
         _craft_scale_row(views or [], s),
+        _craft_slop_row("CR-10", "cards", views),
+        _craft_slop_row("CR-11", "stripes", views),
+        _craft_slop_row("CR-12", "bounce", views),
     ]
 
 
@@ -1944,7 +1961,8 @@ def craft_limit_text(cfg, code, limits):
     m = limits["measure"]
     kw = {"CR-01": {"n": limits["maxTypeSteps"]}, "CR-02": {"n": limits["maxWeightSteps"]}, "CR-03": {"n": _num(limits["alignTolerancePx"])},
           "CR-04": {"min": _num(m["min"]), "max": _num(m["max"])}, "CR-05": {"n": _num(limits["groupGapRatio"])},
-          "CR-06": {"n": _num(limits["headingGapRatio"])}, "CR-07": {"n": _num(CRAFT_SCALE_TOLERANCE)}}[code]
+          "CR-06": {"n": _num(limits["headingGapRatio"])}, "CR-07": {"n": _num(CRAFT_SCALE_TOLERANCE)},
+          "CR-10": {}, "CR-11": {}, "CR-12": {}}[code]
     return t(cfg, "validate.craft.limit." + code, **kw)
 
 
@@ -1958,7 +1976,7 @@ def craft_report(cfg, rows, meta):
              "| %s | %s | %s | %s | %s | %s | %s |" % (T("code"), T("item"), T("status"), T("checked"), T("failed"), T("limit"), T("where")),
              "|---|---|---|---|---|---|---|"]
     for r in rows:
-        limit = craft_limit_text(cfg, r["code"], meta["limits"]) + (" (%s)" % T("default") if r["source"] == "default" and r["code"] != "CR-07" else "")
+        limit = craft_limit_text(cfg, r["code"], meta["limits"]) + (" (%s)" % T("default") if r["source"] == "default" and r["code"] not in CRAFT_NO_KEY else "")
         lines.append("| %s | %s | %s | %d | %d | %s | %s |" % (
             r["code"], T("item." + r["code"]), T("status." + CRAFT_STATUS_KEYS.get(r["status"], "na")), r["checked"], r["failed"],
             _cell(limit), _cell("; ".join(r["places"])) or "—"))
@@ -1978,7 +1996,7 @@ def craft_views(res):
 
 
 def cmd_craft(cfg, a):
-    """Measure CR-01..CR-07 on the rendered screens (validate.js --craft) and judge the facts against ds.json > craft (kit defaults
+    """Measure CR-01..CR-07 and CR-10..CR-12 on the rendered screens (validate.js --craft) and judge the facts against ds.json > craft (kit defaults
     for the keys it does not declare). Read-only: no baseline, no screenshot. Writes craft.json and craft.md under
     <validation>/<app>/craft/<date>/; prints three lines at most."""
     probs = kitconf.craft_problems(cfg.get("_ds") or {})
@@ -2728,6 +2746,19 @@ def selftest():
     assert crow([cview([creg(sizes=[1, 2, 3])])], "CR-01", limits=lim2)["status"] == "Missing"
     assert crow([cview([creg(measures=[{"sel": "p", "charsPerLine": 30}])])], "CR-04", limits=lim2)["status"] == "Pass"
     assert crow([cview([creg(columns=[{"sel": "a", "lefts": [0, 7]}])])], "CR-03", limits=lim2)["status"] == "Pass"
+    # CR-10 to CR-12: facts view.slop.<kind> = {checked, found}; any found fails, no ds.json key
+    def sview(**kw):
+        v = cview([creg()])
+        v["slop"] = kw
+        return v
+    r = crow([sview(cards={"checked": 3, "found": [{"sel": "div.x-card"}]})], "CR-10")
+    assert (r["status"], r["checked"], r["failed"], r["limit"], r["source"]) == ("Partly", 3, 1, "none", "default"), r
+    assert r["places"] == ["s01 · default · 1280 · div.x-card"], r
+    assert crow([sview(cards={"checked": 2, "found": []})], "CR-10")["status"] == "Pass"
+    assert crow([sview(stripes={"checked": 1, "found": [{"sel": "div#a"}]})], "CR-11")["status"] == "Missing"
+    r = crow([sview(bounce={"checked": 2, "found": [{"sel": "div#b", "fn": "cubic-bezier(0.34, 1.56, 0.64, 1)"}]})], "CR-12")
+    assert r["status"] == "Partly" and r["places"][0].endswith("div#b: cubic-bezier(0.34, 1.56, 0.64, 1)"), r
+    assert all(crow([cview([creg()])], c)["status"] == "N/A" for c in ("CR-10", "CR-11", "CR-12")), "no slop facts: N/A, never Pass"
     # the DS scale of CR-07: spacing reads tokens.scale.spacing first, then tokens.roles.spacing (adopt writes only the scale)
     P = craft_role_prefixes
     assert P({"tokens": {"scale": {"spacing": "--a-sp-"}}}) == {"fontSize": None, "space": "--a-sp-", "radius": None}, "scale.spacing only"
@@ -2840,7 +2871,7 @@ def main():
     p.add_argument("--note", action="append", help='what changed on one screen: S01="Search moved to the header" (repeatable)')
     p.add_argument("--threshold", type=float, help="percent of pixels (default plan, validate.threshold, 0.5)")
     p.add_argument("--min-pixels", type=int, help="changed pixels that count as a change (default 100)")
-    p = sub.add_parser("craft", help="measure the craft items CR-01..CR-07 of the rendered screens (review critique, prototype step 6b)")
+    p = sub.add_parser("craft", help="measure the craft items CR-01..CR-07 and CR-10..CR-12 of the rendered screens (review critique, prototype step 6b)")
     p.add_argument("--app", required=True)
     p.add_argument("--screens", help="comma list of plan screen ids (default: every screen of the plan)")
     p.add_argument("--viewports", default="1280,390")
