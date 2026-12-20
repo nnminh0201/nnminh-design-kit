@@ -135,17 +135,17 @@ def craft_text_checks():
     check(cm.is_file(), "review: references/craft.md exists")
     text = cm.read_text(encoding="utf-8")
     lines = text.split("\n")
-    want = ["CR-%02d" % i for i in range(1, 10)] + ["CR-%02d" % i for i in range(20, 33)]
+    want = ["CR-%02d" % i for i in range(1, 10)] + ["CR-%02d" % i for i in range(20, 37)]
     keys = [m.group(1) for ln in lines for m in [re.match(r"^\| (CR-\d\d) \|", ln) or re.match(r"^### (CR-\d\d)\b", ln)] if m]
-    check(sorted(keys) == sorted(want), "craft.md: CR-01..CR-09 and CR-20..CR-32 each once as a row key", str(keys))
+    check(sorted(keys) == sorted(want), "craft.md: CR-01..CR-09 and CR-20..CR-36 each once as a row key", str(keys))
     out = run([PY, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import validation; print(','.join(validation.CRAFT_CODES))",
                S / "validate/scripts"], KIT)
     codes = out.strip().splitlines()[-1].split(",")
     yes = [c[1] for c in (re.split(r"\s*\|\s*", ln.strip()) for ln in lines if re.match(r"^\| CR-0\d \|", ln)) if c[3] == "yes"]
     check(yes == codes, "craft.md: the tier A rows marked yes are exactly validation.CRAFT_CODES", str(yes) + " vs " + str(codes))
     blocks = re.split(r"\n(?=#{2,3} )", text)
-    tb = [b for b in blocks if re.match(r"### CR-(2\d|3[0-2])\b", b)]
-    check(len(tb) == 13 and all(all(lb in b for lb in CRAFT_B_LABELS) for b in tb),
+    tb = [b for b in blocks if re.match(r"### CR-(2\d|3[0-6])\b", b)]
+    check(len(tb) == 17 and all(all(lb in b for lb in CRAFT_B_LABELS) for b in tb),
           "craft.md: every tier B item has Source, How to check, Fail signs and Fix with DS components",
           "\n".join(b.split("\n")[0] for b in tb if not all(lb in b for lb in CRAFT_B_LABELS)))
     slop = [b for b in blocks if b.startswith("## AI slop signs")]
@@ -160,7 +160,7 @@ def craft_text_checks():
     check(nt.is_file(), "review: references/NOTICE exists")
     ntext = nt.read_text(encoding="utf-8")
     miss = [s for s in (IMPECCABLE_COMMIT, "Butterick", "Practical Typography", "Laws of UX", "WCAG 2.2", "Impeccable",
-                        "Apache-2.0", "Wathan", "Schoger", "7 Practical Tips for Cheating at Design") if s not in ntext]
+                        "Apache-2.0", "Wathan", "Schoger", "7 Practical Tips for Cheating at Design", "Refactoring UI") if s not in ntext]
     check(not miss, "review NOTICE: the Impeccable commit and every craft source", str(miss))
 
 
@@ -333,8 +333,8 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.27.0"] * 3 and "## 0.27.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.27.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.28.0"] * 3 and "## 0.28.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.28.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     # shadcn is the kit default: preset of adopt, shell of the react and vue templates, rule in kickoff/prototype/explore
     T = KIT / "templates"
     rs, vs = (T / "react/src/components/AppShell.tsx").read_text(), (T / "vue/src/components/AppShell.vue").read_text()
