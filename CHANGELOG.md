@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.29.0 · 2026-12-20
+The craft pass judged the "AI slop" signs by eye only. Impeccable ships a detector that finds the mechanical ones without a model; the kit now measures three of them in `validation.py craft`, so the pass finds them every time and the agent spends no tokens looking.
+
+Added
+- `validation.py craft` rows `CR-10` (a DS card inside a DS card), `CR-11` (a side-stripe border: one left or right edge of 3 px or more on a box of at least 120 x 32 px, outside navigation, tabs, menus and quotes) and `CR-12` (an element that animates with a `cubic-bezier` whose control points leave 0 to 1 and that is no custom property of `:root`, so a bounce token of the DS is the DS's own choice). Facts come from `validate.js --craft` (`item.craft.slop`). They have no `ds.json > craft` key: any one found fails, a screen with nothing to check is N/A.
+- `craft.md` tier A rows for the three codes, with the slop table and CR-21 / CR-32 pointing at them; `critique.md` and `validate/SKILL.md` name the new range; English and Vietnamese strings.
+
+Not changed: a craft finding is still Should fix at most and never asks for a value outside the DS. Heading levels that skip are left to axe (`heading-order`), not measured twice.
+
+Tests: `validation.py --selftest` (judging of the three rows), `tests/e2e.py` (a fixture with a nested card, a side stripe, a nav item with a stripe that must pass, a bouncy easing, a smooth easing and a DS spring token that must pass; `craft.md` lists `CR-01` to `CR-12`; version 0.29.0).
+
+## 0.28.1 · 2026-12-20
+Skills cost tokens twice: the frontmatter description of every skill sits in the system prompt of every session, and the whole `SKILL.md` body is loaded each time a skill runs. Three descriptions were over the 1024-character limit of the Agent Skills format (`review` 2078, `context` 1087, `adopt` 1025), and four bodies held long parts that only some runs need. This follows the pattern of the popular UI skills (a thin `SKILL.md`, long guidance in references read on demand).
+
+Changed
+- Descriptions of `review`, `context` and `adopt` shortened to 1024 characters or fewer; every trigger phrase kept except two rarely used ones of `review` ("roast this page", "check this sign-in screen against the checklist"), and `review` still names its three modes.
+- Moved, text unchanged, behind a one-line pointer in `SKILL.md`: `review` step 2 detail (audit mode only) to `references/audit-scan.md`; `validate` step 1 `init` options and plan keys to `references/plan-format.md`; `prototype` step 4b options and announcement to `references/new-page-gate.md` (the gate, its trigger test and the unattended rule stay in `SKILL.md`); `define` "Port an existing page" to `references/port-page.md`. About 17 KB leave the always-loaded bodies (`review` 24 KB to 17 KB, `validate` 23 KB to 18 KB, `prototype` 34 KB to 32 KB, `define` 21 KB to 18 KB).
+
+Tests: `tests/e2e.py` checks every description is at most 1024 characters and that the four references exist and are linked; version 0.28.1.
+
 ## 0.28.0 · 2026-12-20
 The craft checklist (`review` critique, `prototype` step 6b) covered hierarchy, spacing, type and decoration, but not label and value pairs, how many lines a screen draws, images, or how numbers line up, and its hierarchy check never asked whether colour was doing the work. This adds those, from the ideas of *Refactoring UI* (Wathan and Schoger), rewritten in kit words and cited by chapter name; the book text was not read, only a public chapter summary (see `NOTICE`).
 

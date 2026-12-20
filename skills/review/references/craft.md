@@ -20,6 +20,9 @@ Craft judges hierarchy, spacing, alignment, density and typography **inside the 
 | CR-05 | Space inside a group against space between groups | yes | `groupGapRatio` (default 1.5) |
 | CR-06 | Space above a heading against space below it | yes | `headingGapRatio` (default 1.0) |
 | CR-07 | Rendered font size, space and radius sit on the DS scale | yes | scale from `tokens.roles.fontSize`, `tokens.scale.spacing` (first, then `tokens.roles.spacing`) and `tokens.roles.radius` |
+| CR-10 | No DS card inside a DS card (see CR-21) | yes | none: any is a fail |
+| CR-11 | No side-stripe border on a box (see CR-32) | yes | none: any is a fail |
+| CR-12 | No overshooting (bouncy) easing outside the DS tokens (see CR-32) | yes | none: any is a fail |
 | CR-08 | Contrast | read, not measured | result of `validate` (axe) and `A11Y-903` |
 | CR-09 | Touch targets | read, not measured | result of `validate` and `A11Y-902` |
 
@@ -33,6 +36,7 @@ How to read the script report:
 - On a flat page where `<main>` holds `h1` and `p` directly, each element becomes its own region, so CR-01 and CR-02 cannot fail there: they are N/A or Pass, never a fail. Judge the type steps of such a page by eye under CR-23.
 - The Where and Worst text of the script report is English, whatever the project language; quote it as it is.
 - CR-07 sees values set at run time, which the static scan cannot see. The script writes **Deviates from the DS** for it: that is a DS deviation, not a craft failure. Offer the audit mode; the fix is the audit's token mapping. A kind whose role is missing in `tokens.roles` (spacing: `tokens.scale.spacing` first, then `tokens.roles.spacing`) is Can't tell, with the role named. CR-07 also sees the values inside DS components (a component's own padding or radius), so a DS with an off-scale internal value deviates on every page; that is a DS deviation to audit, not a craft problem.
+- CR-10 to CR-12 are the slop signs a script can see. CR-10 counts a DS card root (a class ending in `card`) that has a shown DS card around it. CR-11 counts a box at least 120 x 32 px with one left or right border of 3 px or more and no other border, outside navigation, tabs, menus and quotes (a state indicator there is allowed). CR-12 counts an element that animates with a `cubic-bezier` whose control points leave 0 to 1 and that is not a custom property of `:root` (a bounce token the DS declares is the DS's own choice). They have no `ds.json > craft` key: any one found fails, and the report writes no "default" beside them. A fail is still Should fix at most, and the fix is the one named under CR-21 or CR-32. A row with nothing to check (no card, bordered box or animation on the screen) is N/A, never Pass.
 - CR-08 and CR-09 are not measured again: copy the status from the `validate` report (WCAG 2.2 SC 1.4.3 Contrast (Minimum), SC 2.5.8 Target Size (Minimum); kit rules `A11Y-903`, `A11Y-902`). Their findings keep the severity `validate` gives them. No `validate` report → Can't tell, and say which run would show it.
 
 ## Tier B. Named principles
@@ -47,7 +51,7 @@ Judge these by eye on the rendered screen, one status each. Each item names its 
 
 ### CR-21 Common region
 - **Source:** Laws of UX, Law of Common Region; Impeccable, craft floor (a card nested in a card).
-- **How to check:** each group has one boundary: one container, or clear whitespace. Look for a container whose only child is another container.
+- **How to check:** each group has one boundary: one container, or clear whitespace. Look for a container whose only child is another container. `validation.py craft` measures the DS-card case (CR-10).
 - **Fail signs:** a card inside a card; a bordered box inside a bordered panel with nothing between; several surface colours stacked on one group.
 - **Fix with DS components:** keep the outer DS container (`acme-card`, a panel) and turn the inner one into a plain group with a DS space token or, where the DS has one, the DS divider.
 
@@ -114,7 +118,7 @@ Judge these by eye on the rendered screen, one status each. Each item names its 
 ### CR-32 Decoration carries meaning
 - **Source:** Impeccable, AI slop signs (`craft-floor.md`: gradient text, glow halos, glass as decoration, one-sided accent bars, ornamental numbers and chrome).
 - **How to check:** each gradient, glow, shadow, tint and accent colour on the screen tells something (state, elevation, selection, category). If you remove it and nothing is lost, it is decoration.
-- **Fail signs:** gradient or glow on many elements; an accent bar on one edge of every card; shadows on everything; section numbers with no sequence; charts or rings that fill the place of real content.
+- **Fail signs:** gradient or glow on many elements; an accent bar on one edge of every card (a side stripe is measured by CR-11); shadows on everything; section numbers with no sequence; charts or rings that fill the place of real content.
 - **Fix with DS components:** the DS elevation and colour tokens only where they carry meaning (the DS selected or status variants); remove the rest. Never add a gradient, glow or shadow the DS does not define. A shadow comes from the DS elevation steps, and a higher step means the thing is closer to the user or can be moved or opened; a raised card that cannot be acted on has no business at a high step (*Refactoring UI*, ch. 6).
 
 ### CR-33 Labels serve the value
@@ -158,11 +162,11 @@ Signs that a screen was assembled from defaults, from the Impeccable lists (craf
 | Sign | CR code | How to see it |
 |---|---|---|
 | Everything at one weight, nothing stands out | CR-22, CR-23, CR-02 | Squint: no element leads; one weight token across the region |
-| Card inside card | CR-21 | A DS card or bordered box whose content is another one |
+| Card inside card | CR-21, CR-10 | A DS card or bordered box whose content is another one |
 | Page structure made of identical icon, title and text cards | CR-22, CR-28 | A grid of identical blocks where the content is not equivalent |
 | Decorative icon with no meaning, emoji or glyph as icon | CR-31 | An icon beside every heading or item; remove it and nothing is lost |
 | Gradient, glow or glass applied everywhere | CR-32 | Gradient text, halo shadows, blurred panels on many elements |
-| An accent bar on one edge of a box | CR-32 | A one-sided border or inset bar on cards or alerts with no state behind it |
+| An accent bar on one edge of a box | CR-32, CR-11 | A one-sided border or inset bar on cards or alerts with no state behind it |
 | A small kicker or eyebrow above every heading | CR-23 | A label above each section title that repeats or adds nothing |
 | Section numbers with no sequence | CR-32 | 01, 02, 03 on sections a user can read in any order |
 | Charts, rings or soft boxes that fill the place of real content | CR-32 | A sparkline or progress ring with no real value behind it |
