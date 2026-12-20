@@ -251,6 +251,11 @@ def main():
         check(fm.get("name") == sk.name, "skill %s: name equals folder" % sk.name)
         check(fm.get("effort") == EFFORT.get(sk.name), "skill %s: effort %s" % (sk.name, EFFORT.get(sk.name) or "none"), str(fm.get("effort")))
         check("model" not in fm, "skill %s: no model in frontmatter" % sk.name)
+        dlen = len(fm.get("description", "").strip('"'))
+        check(dlen <= 1024, "skill %s: description is at most 1024 characters (the Agent Skills limit)" % sk.name, str(dlen))
+    for sk, ref in (("review", "audit-scan.md"), ("validate", "plan-format.md"), ("prototype", "new-page-gate.md"), ("define", "port-page.md")):
+        check((S / sk / "references" / ref).is_file() and ("references/" + ref) in (S / sk / "SKILL.md").read_text(encoding="utf-8"),
+              "skill %s: references/%s exists and SKILL.md points to it" % (sk, ref))
     out = run([PY, S / "context/scripts/pbi.py", "--help"], KIT)
     check(all(w in out for w in ("module", "merge", "trace", "--strict")), "pbi.py --help", out)
     for f in ("skills/context/SKILL.md", "skills/define/SKILL.md", "skills/handoff/SKILL.md"):
@@ -333,8 +338,8 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.28.0"] * 3 and "## 0.28.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.28.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.28.1"] * 3 and "## 0.28.1" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.28.1 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     # shadcn is the kit default: preset of adopt, shell of the react and vue templates, rule in kickoff/prototype/explore
     T = KIT / "templates"
     rs, vs = (T / "react/src/components/AppShell.tsx").read_text(), (T / "vue/src/components/AppShell.vue").read_text()

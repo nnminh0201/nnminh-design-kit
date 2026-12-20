@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.28.1 · 2026-12-20
+Skills cost tokens twice: the frontmatter description of every skill sits in the system prompt of every session, and the whole `SKILL.md` body is loaded each time a skill runs. Three descriptions were over the 1024-character limit of the Agent Skills format (`review` 2078, `context` 1087, `adopt` 1025), and four bodies held long parts that only some runs need. This follows the pattern of the popular UI skills (a thin `SKILL.md`, long guidance in references read on demand).
+
+Changed
+- Descriptions of `review`, `context` and `adopt` shortened to 1024 characters or fewer; every trigger phrase kept except two rarely used ones of `review` ("roast this page", "check this sign-in screen against the checklist"), and `review` still names its three modes.
+- Moved, text unchanged, behind a one-line pointer in `SKILL.md`: `review` step 2 detail (audit mode only) to `references/audit-scan.md`; `validate` step 1 `init` options and plan keys to `references/plan-format.md`; `prototype` step 4b options and announcement to `references/new-page-gate.md` (the gate, its trigger test and the unattended rule stay in `SKILL.md`); `define` "Port an existing page" to `references/port-page.md`. About 17 KB leave the always-loaded bodies (`review` 24 KB to 17 KB, `validate` 23 KB to 18 KB, `prototype` 34 KB to 32 KB, `define` 21 KB to 18 KB).
+
+Tests: `tests/e2e.py` checks every description is at most 1024 characters and that the four references exist and are linked; version 0.28.1.
+
 ## 0.28.0 · 2026-12-20
 The craft checklist (`review` critique, `prototype` step 6b) covered hierarchy, spacing, type and decoration, but not label and value pairs, how many lines a screen draws, images, or how numbers line up, and its hierarchy check never asked whether colour was doing the work. This adds those, from the ideas of *Refactoring UI* (Wathan and Schoger), rewritten in kit words and cited by chapter name; the book text was not read, only a public chapter summary (see `NOTICE`).
 
