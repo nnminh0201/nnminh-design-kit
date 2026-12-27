@@ -834,6 +834,15 @@ def export_md(cfg, rules, app=None):
     return "\n".join(L)
 
 
+def scope_text(cfg, apps, every):
+    """A list of apps for the full block. Nearly every app (more than half of a project of 8 or more apps, at most 8 left
+    out) reads "every app except ...": the same 40 ids after each rule cost tokens and hide what the scope is."""
+    out = [a for a in every if a not in set(apps)]
+    if len(every) >= 8 and len(out) <= 8 and len(out) * 2 < len(every) and set(apps) <= set(every):
+        return T(cfg, "claude.allBut", apps=", ".join(out)) if out else T(cfg, "claude.allApps")
+    return ", ".join(apps)
+
+
 def export_claude(cfg, rules, detail="brief"):
     """The CLAUDE.md block. brief: one line per rule (id, severity, title), in severity order. full: grouped
     (group_rules), each rule as its text (title when it has no text), exceptions and partial overrides, in the project
@@ -851,7 +860,7 @@ def export_claude(cfg, rules, detail="brief"):
         for r in rs:
             scope = list(r["applies_to"]) or (r["_profile_apps"] if r["_src"] == "ds" and set(r["_profile_apps"] or []) < every else [])
             text = local_text(cfg, r, "text").strip().replace("\n", "\n  ")
-            L.append("- **%s** (%s%s): %s" % (r["id"], T(cfg, "sev." + r["severity"]).lower(), "; " + ", ".join(scope) if scope else "",
+            L.append("- **%s** (%s%s): %s" % (r["id"], T(cfg, "sev." + r["severity"]).lower(), "; " + scope_text(cfg, scope, app_ids(cfg)) if scope else "",
                                               text or local_text(cfg, r, "title")))
             for e in [e for e in r["exceptions"] if isinstance(e, dict)]:
                 L.append("  - %s %s: %s" % (T(cfg, "h.exceptions"), e.get("app"), e.get("note")))
@@ -859,7 +868,7 @@ def export_claude(cfg, rules, detail="brief"):
             for a, o in project_overrides(cfg, rules, r)[1].items():
                 for x in o:
                     part.setdefault(x["id"], []).append(a)
-            L += ["  - " + T(cfg, "claude.overriddenFor", id=i, apps=", ".join(a)) for i, a in part.items()]
+            L += ["  - " + T(cfg, "claude.overriddenFor", id=i, apps=scope_text(cfg, a, app_ids(cfg))) for i, a in part.items()]
         L.append("")
     return "\n".join(L + [BLOCK[1]])
 
@@ -1356,6 +1365,10 @@ def selftest():
         assert t(cfg, "rules.kitRule.STY-901.text") in full and "Colours, spacing" not in full, "kit rule in Vietnamese"
         assert t(cfg, "rules.claude.overriddenFor", id=r2["id"], apps="old") in full and "Prototypes are demos." in full
         assert "- **%s** (" % r3["id"] in full and "Buttons are pills." in full and "Pill buttons" not in full, "rule text, no title"
+        many = ["a%d" % i for i in range(10)]
+        assert scope_text(cfg, many[:9], many) == t(cfg, "rules.claude.allBut", apps="a9"), "nearly every app: say which are left out"
+        assert scope_text(cfg, many, many) == t(cfg, "rules.claude.allApps")
+        assert scope_text(cfg, many[:4], many) == "a0, a1, a2, a3" and scope_text(cfg, many[:6], many[:7]) == ", ".join(many[:6]), "short lists stay"
         cfg["rules"]["groups"] = [{"title": "2. Source", "ids": [r3["id"], "STY-901"]}, {"title": "3. Apps", "categories": ["a11y"]},
                                   {"omit": True, "ids": ["EML-901"]}]
         assert not [w for w in validate(cfg, rules)[1] if "rules.groups" in w]

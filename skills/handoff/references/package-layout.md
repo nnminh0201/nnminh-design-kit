@@ -96,3 +96,11 @@ README also states: zip size; JS is inlined in each HTML file (no `.js` files); 
 Never: rename `.js` to another extension, password-protect the zip, split it, nest zips, encrypt or obfuscate code.
 
 Canvas note: when `optimize_package.py` prints a canvas NOTE (export to PDF/image reads moved images), README says to open over HTTP and QC re-tests export.
+
+## What `finalize` does
+
+`pkg.py finalize --pkg "<package>" --shots shots --config pkg.json --zip`, in this order: slim `screens/screens.json`, remove screen images (also sentences that point at `screens/*.webp`), refresh the "Figma:" line of each screen and the Figma column of `spec/index.md` from `pkg.json > figma`, archive replaced or dropped units to the archive file (`handoff.specFiles`; how to mark a unit: [above](#replaced-or-dropped-units)), trim changelog, pack `DESIGN.md` from the project `DESIGN.md` (`handoff.design`, default on; confirmed sections only, reference screens as Figma links; skipped without the project file or a confirmed section; run `design.py check` first), write `AGENTS.md` (`handoff.itemLabel`, `handoff.grepLabels`), check the DS label, file references (README, AGENTS, spec: ERROR; changelog: WARN), CSV headers (`handoff.csv`; `pkg.json > csv` overrides it for a package that keeps the headers of its earlier versions), run the spec check of `annotate` and print every WARN and ERROR line, then `optimize_package.py` (inline JS, base64 → WebP in `assets/`, remove blocked files, zip at level 9).
+
+## Awaiting Figma
+
+When a patch version has a new screen and the board is not updated yet. Order: `handoff` (finalize `--allow-missing-figma`, draft) → `wireflow` (add or replace the cards, `setmap`) → `pkg.py relink --pkg "<package>" --config pkg.json --zip` → `share`. `relink` only writes the Figma links (screens.json, spec "Figma:" lines and Figma columns, AGENTS board link), sets `status: "final"` and rebuilds the zip; it stops while a screen still has no node. Draft the email only after `relink` (the zip changes).

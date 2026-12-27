@@ -58,6 +58,8 @@ The script refuses moves the lifecycle does not allow (for example proposed → 
 - A decision changes: add the new one with `--supersedes <old id>`. Never edit an approved decision's meaning in place.
 - `python3 $D list --status approved`, `python3 $D show <id>`, `python3 $D check`.
 
+Branches that run in parallel can give one id to two decisions. Before the pull request: `git fetch origin <default branch>`, then `python3 $D renumber --base origin/<default branch>` (`--dry-run` shows the pairs). It gives this branch's decisions the next free ids and updates the lines this branch added; never renumber by hand.
+
 ## Two layers: modules and PBIs
 
 Script: `P=<kit>/skills/context/scripts/pbi.py`. Optional: a project without `modules/` and `pbi/` works as before.

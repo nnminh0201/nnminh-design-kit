@@ -71,6 +71,8 @@
  "rules.check.skipWords": "BỎ QUA, BO QUA",
  "rules.h.overridden": "Đã được quy tắc của lớp sau thay",
  "rules.claude.introFull": "Sinh bằng `rules.py export --format claude --detail full` từ sổ quy tắc: sửa tệp quy tắc rồi xuất lại, không sửa tay vùng này. Chi tiết một quy tắc: `rules.py show <id>`; quy tắc cho một app và một skill: `rules.py list --app <app> --skill <skill>`.",
+ "rules.claude.allApps": "mọi app",
+ "rules.claude.allBut": "mọi app trừ {apps}",
  "rules.claude.overriddenFor": "Thay bằng {id} cho: {apps}",
  "rules.kitRule.A11Y-901.title": "Tên, nhãn và focus nhìn thấy được",
  "rules.kitRule.A11Y-901.text": "Mọi điều khiển có tên truy cập, mọi ô nhập có nhãn, mọi phần tử tương tác có chỉ báo focus nhìn thấy được. Tương phản và vùng bấm: A11Y-903 và A11Y-902.",

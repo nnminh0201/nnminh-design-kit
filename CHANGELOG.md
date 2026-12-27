@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.30.0 · 2026-12-27
+A second round on token cost, after measuring a project that has to fit a Claude Pro plan. Three costs came from the kit: skill bodies that hold parts only some runs need, a rules block that repeats the same 40 app ids after most rules, and parallel branches that both take the next decision id, so one of them is renumbered by hand, file by file.
+
+Added
+- `decisions.py renumber [--base origin/main] [--dry-run]`: decisions of this branch whose id the base gave to another decision get the next free ids, in the file names and in the lines this branch added; lines from the base keep the old id, which means the other decision there. Works before and after merging the base, and stops while a merge is in progress. `context` names it for the step before a pull request.
+
+Changed
+- `decisions.py add` also looks at the ids on the remote branches git has already fetched (it never fetches), so two branches take the same id less often.
+- `rules.py export --format claude --detail full`: in a project of 8 or more apps, a scope that leaves out at most 8 of them, and less than half, reads "every app except ..." instead of the list. The same for "Replaced by ... for".
+- Moved behind a one-line pointer: `prototype` Figma frame input and step 6c detail to `references/figma-frame.md`, the shadcn paragraph to `references/shadcn.md`, the two Vue paragraphs to `references/vue.md`; `handoff` lock and hide rules to `references/scope-layers.md`, what `finalize` does and the awaiting-Figma order to `references/package-layout.md`; `annotate` HTML viewer detail to `references/html-viewer.md`. What `anatomy.js` measures was written twice and now stands in `references/anatomy.md` only. `prototype` 32 KB to 28 KB, `handoff` 25 KB to 23 KB, `annotate` 17 KB to 16 KB. No gate and no rule changed.
+
+Tests: `decisions.py --selftest` (new: a git repository where two branches took D-002, renumbered before and after the merge), `rules.py --selftest` (scope text), `tests/e2e.py` (the new references exist and are linked; version 0.30.0).
+
 ## 0.29.0 · 2026-12-20
 The craft pass judged the "AI slop" signs by eye only. Impeccable ships a detector that finds the mechanical ones without a model; the kit now measures three of them in `validation.py craft`, so the pass finds them every time and the agent spends no tokens looking.
 

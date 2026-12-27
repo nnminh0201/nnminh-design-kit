@@ -54,6 +54,7 @@ SELFTESTS = [
     [PY, S / "define/scripts/extract_rules.py", "--selftest"],
     [PY, S / "context/scripts/design.py", "--selftest"],
     [PY, S / "context/scripts/context.py", "--selftest"],
+    [PY, S / "context/scripts/decisions.py", "--selftest"],
     [PY, S / "context/scripts/pbi.py", "--selftest"],
     [PY, S / "explore/scripts/explore.py", "--selftest"],
     ["node", S / "annotate/scripts/capture.js", "--selftest"],
@@ -253,7 +254,8 @@ def main():
         check("model" not in fm, "skill %s: no model in frontmatter" % sk.name)
         dlen = len(fm.get("description", "").strip('"'))
         check(dlen <= 1024, "skill %s: description is at most 1024 characters (the Agent Skills limit)" % sk.name, str(dlen))
-    for sk, ref in (("review", "audit-scan.md"), ("validate", "plan-format.md"), ("prototype", "new-page-gate.md"), ("define", "port-page.md")):
+    for sk, ref in (("review", "audit-scan.md"), ("validate", "plan-format.md"), ("prototype", "new-page-gate.md"), ("define", "port-page.md"),
+                    ("prototype", "figma-frame.md"), ("prototype", "shadcn.md"), ("prototype", "vue.md"), ("annotate", "html-viewer.md")):
         check((S / sk / "references" / ref).is_file() and ("references/" + ref) in (S / sk / "SKILL.md").read_text(encoding="utf-8"),
               "skill %s: references/%s exists and SKILL.md points to it" % (sk, ref))
     out = run([PY, S / "context/scripts/pbi.py", "--help"], KIT)
@@ -338,8 +340,8 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.29.0"] * 3 and "## 0.29.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.29.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.30.0"] * 3 and "## 0.30.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.30.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     # shadcn is the kit default: preset of adopt, shell of the react and vue templates, rule in kickoff/prototype/explore
     T = KIT / "templates"
     rs, vs = (T / "react/src/components/AppShell.tsx").read_text(), (T / "vue/src/components/AppShell.vue").read_text()

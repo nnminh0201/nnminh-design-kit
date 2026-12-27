@@ -26,12 +26,16 @@ Commands:
   decisions.py show <id>
   decisions.py index        write decisions/index.md
   decisions.py check        validate every record and the moves in its history; exit 1 on error
+  decisions.py renumber [--base origin/main] [--dry-run]
+                            this branch and the base gave one id to two decisions: new ids for this branch's ones, in
+                            the file names and in every line this branch added (git fetch the base first)
 
 Files live in <paths.context>/decisions/D-001-<slug>.md. Never commits, pushes or sends anything.
 """
 import argparse
 import datetime as dt
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -124,10 +128,81 @@ def find(cfg, did):
     die("decision %s not found in %s" % (did, ddir(cfg)))
 
 
+def git(cfg, *args, ok=False):
+    """Output of a git command in the project root; "" when it fails and ok is set (no git, no such ref)."""
+    try:
+        r = subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=cfg["_root"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+    except OSError as e:
+        return "" if ok else die("git: %s" % e)
+    if r.returncode and not ok:
+        die("git %s: %s" % (args[0], r.stderr.strip()))
+    return "" if r.returncode else r.stdout
+
+
+def ref_files(cfg, ref):
+    """{decision id: file name} in a git ref."""
+    names = [Path(x).name for x in git(cfg, "ls-tree", "--name-only", ref, "--", "%s/" % ddir(cfg).relative_to(cfg["_root"]).as_posix(), ok=True).splitlines()]
+    return {m.group(1): n for n in names for m in [re.match(r"^(D-\d+)-", n)] if m}
+
+
+def number(did):
+    m = re.match(r"^D-(\d+)$", did)
+    return int(m.group(1)) if m else 0
+
+
 def next_id(cfg):
-    recs, _ = load_all(cfg)
-    n = max([int(r["id"].split("-")[1]) for r in recs if re.match(r"^D-\d+$", r["id"])] or [0])
-    return "D-%03d" % (n + 1)
+    """One after the highest id here and on every remote branch git has fetched, so parallel branches rarely take the same id."""
+    ids = [r["id"] for r in load_all(cfg)[0]]
+    for ref in git(cfg, "for-each-ref", "--format=%(refname)", "refs/remotes", ok=True).split():
+        ids += ref_files(cfg, ref)
+    return "D-%03d" % (max([number(i) for i in ids] or [0]) + 1)
+
+
+def renumber(cfg, base, dry=False):
+    """Decisions this branch added whose id the base branch gave to another decision get the next free ids. The new id is
+    written in the lines this branch added (all of a new file), never in lines that come from the base branch: there the
+    old id means the other decision. Works before and after merging the base. Returns {old: new}."""
+    if git(cfg, "rev-parse", "-q", "--verify", "MERGE_HEAD", ok=True):
+        die("a merge is in progress: commit it first, then renumber")
+    root, taken = Path(cfg["_root"]), ref_files(cfg, base)
+    if not taken:
+        die("no decisions in %s (git fetch it first?)" % base)
+    fork = git(cfg, "merge-base", base, "HEAD").strip()
+    old = set(ref_files(cfg, fork).values())
+    clash = sorted((r for r in load_all(cfg)[0] if r["_path"].name not in old and r["_path"].name != taken.get(r["id"], r["_path"].name)),
+                   key=lambda r: number(r["id"]))
+    n = max([number(next_id(cfg))] + [number(i) + 1 for i in taken])
+    new = {r["id"]: "D-%03d" % (n + i) for i, r in enumerate(clash)}
+    if not new or dry:
+        return new
+    word = re.compile(r"\b(%s)\b" % "|".join(map(re.escape, new)))
+    swap = lambda x: word.sub(lambda m: new[m.group(1)], x)
+    added, f = {}, None
+    for line in git(cfg, "diff", "--relative", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", fork).splitlines():
+        if line.startswith("+++ "):
+            f = line[6:].rstrip("\t") if line.startswith("+++ b/") else None
+        elif line.startswith("@@") and f:
+            m = re.match(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", line)
+            a, c = int(m.group(1)), int(m.group(2) or 1)
+            added.setdefault(f, set()).update(range(a, a + c))
+    for f in git(cfg, "ls-files", "-o", "--exclude-standard").splitlines():
+        added[f] = None   # not tracked yet: every line is this branch's
+    for f, lines in added.items():
+        p = root / f
+        if p.is_symlink() or not p.is_file():
+            continue
+        try:
+            rows = p.read_bytes().decode("utf-8").split("\n")
+        except UnicodeDecodeError:
+            continue
+        out = [swap(x) if lines is None or i in lines else x for i, x in enumerate(rows, 1)]
+        if out != rows:
+            p.write_bytes("\n".join(out).encode("utf-8"))
+    for r in clash:
+        r["_path"].rename(r["_path"].with_name(new[r["id"]] + r["_path"].name[len(r["id"]):]))
+    write_index(cfg)
+    return new
 
 
 def rewrite_head(rec, updates, history_line=None):
@@ -249,9 +324,65 @@ def rule_hint(did, status):
               "--title \"...\" --category <category> --severity must|should [--applies-to <apps>] [--skills <skills>]" % did)
 
 
+# ---------- selftest ----------
+
+def selftest():
+    """Two branches that both took D-002; renumber on the second one, before and after it merges the base."""
+    import shutil
+    import tempfile
+    for merged in (False, True):
+        d = Path(tempfile.mkdtemp(prefix="decisions-selftest-"))
+        try:
+            cfg = {"_root": str(d), "paths": {"context": "product-context"}, "language": "en"}
+            g = lambda *a: git(cfg, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *a)
+            save = lambda m: (g("add", "-A"), g("commit", "-q", "-m", m))
+            note = d / "notes.md"
+            g("init", "-q", "-b", "main")
+            add_decision(cfg, "First")
+            note.write_text("top\nD-001 stays\n\n\n\nend\n", encoding="utf-8")
+            save("base")
+            g("checkout", "-q", "-b", "work")
+            add_decision(cfg, "Mine two")
+            add_decision(cfg, "Mine three", supersedes="D-002")
+            note.write_text("top\nD-001 stays\n\n\n\nend\nmine D-002, D-003, not D-0021\n", encoding="utf-8")
+            save("work")
+            g("checkout", "-q", "main")
+            add_decision(cfg, "Theirs two")
+            note.write_text("theirs D-002\ntop\nD-001 stays\n\n\n\nend\n", encoding="utf-8")
+            save("theirs")
+            g("checkout", "-q", "work")
+            if merged:
+                git(cfg, "-c", "user.name=t", "-c", "user.email=t@example.com", "merge", "-q", "--no-commit", "main", ok=True)
+                try:
+                    renumber(cfg, "main")
+                    raise AssertionError("a merge in progress must stop")
+                except SystemExit:
+                    pass
+                write_index(cfg)
+                save("merge")
+            assert renumber(cfg, "main", dry=True) == {"D-002": "D-004"} and (ddir(cfg) / "D-002-mine-two.md").is_file(), "dry run writes nothing"
+            (d / "draft.md").write_text("see D-002\n", encoding="utf-8")   # not tracked yet
+            assert renumber(cfg, "main") == {"D-002": "D-004"}
+            text = note.read_text(encoding="utf-8")
+            assert "mine D-004, D-003, not D-0021" in text and ("theirs D-002" in text) == merged and "D-001 stays" in text, text
+            assert (d / "draft.md").read_text(encoding="utf-8") == "see D-004\n"
+            names = sorted(p.name for p in ddir(cfg).glob("D-*.md"))
+            assert names == ["D-001-first.md"] + (["D-002-theirs-two.md"] if merged else []) + ["D-003-mine-three.md", "D-004-mine-two.md"], names
+            assert find(cfg, "D-003")["supersedes"] == "D-004" and find(cfg, "D-004")["superseded_by"] == "D-003"
+            assert not check_all(cfg)[1], check_all(cfg)[1]
+            assert renumber(cfg, "main") == {}, "second run: nothing to do"
+            g("update-ref", "refs/remotes/origin/other", "main")
+            assert next_id(cfg) == "D-005"
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+    print("decisions.py selftest OK")
+
+
 # ---------- commands ----------
 
 def main():
+    if "--selftest" in sys.argv:
+        return selftest()
     ap = argparse.ArgumentParser(description="Decision log with a status lifecycle.",
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -265,6 +396,8 @@ def main():
     p = sub.add_parser("show", help="print one decision"); p.add_argument("id")
     sub.add_parser("index", help="write decisions/index.md")
     sub.add_parser("check", help="validate every decision")
+    p = sub.add_parser("renumber", help="give new ids to decisions of this branch whose id the base branch already uses")
+    p.add_argument("--base", default="origin/main"); p.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     cfg = load()
     if a.cmd == "add":
@@ -289,6 +422,12 @@ def main():
     elif a.cmd == "index":
         write_index(cfg)
         print("Wrote %s" % (ddir(cfg) / "index.md").relative_to(cfg["_root"]))
+    elif a.cmd == "renumber":
+        new = renumber(cfg, a.base, a.dry_run)
+        for o, i in new.items():
+            print("%s -> %s%s" % (o, i, " (dry run)" if a.dry_run else ""))
+        print("%d decision id(s) %s. Rebuild generated files, then run check." % (len(new), "to change" if a.dry_run else "changed")
+              if new else "No id clash with %s." % a.base)
     elif a.cmd == "check":
         recs, errs = check_all(cfg)
         for e in errs:

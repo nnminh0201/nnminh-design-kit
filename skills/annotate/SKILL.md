@@ -106,8 +106,7 @@ python3 -I skills/annotate/scripts/spec_md.py notes <folder> --screens <shots>/s
 
 ## 7b. Block anatomy (components people edit or operate)
 Pins give the style of what is on a screen; they do not say how a component behaves. A developer's agent that is not told builds its own: it adds a toast, a limit or a shortcut that the prototype does not have, and misses the one it has. For every unit that is an editable or interactive component (blocks, timelines, diagrams, tables, trees), measure it from the running prototype instead of describing it:
-- `anatomy/<unit>.json` and `.md`: element tree (which elements edit in place, drag or are hidden by CSS), styles with token names, the toolbar and the options of each menu, what each button does when pressed on a new block (counts before and after, limits by pressing until it stops, dialogs, toasts), generic actions (edit text, clear it, duplicate, delete, undo, redo, keys), item actions (add before or after, to the limit, delete to the minimum, duplicate, hover layer), and unit probes. Visible controls outside the viewport or at the corner are listed as warnings (a layer that lost its anchor).
-- Run: `NODE_PATH=$(npm root -g) node ${CLAUDE_PLUGIN_ROOT}/skills/annotate/scripts/anatomy/anatomy.js --config <project>/anatomy.config.js --lang <language> <unit> ...`, then `render.js <unit> <anatomy folder> --lang <language>`. Without Playwright: stop and say so. The project writes the adapter once (where the prototype is, how to reach a sample state, how to add a block, the selectors and button names): [references/anatomy.md](references/anatomy.md).
+- Measure with `anatomy.js` and `render.js` through the project's adapter; what is measured, the commands and the adapter: read [references/anatomy.md](references/anatomy.md) before the first unit. Without Playwright: stop and say so.
 - Facts only. A measured fact that differs from the spec is a "Deviation from spec" line and a question for BA; never fix either side. A probe that failed is in the report (`incomplete`), not skipped.
 - Put the folder in `pkg.json > anatomy`: `handoff` copies it into the package and links every unit file to its `anatomy/<unit>.md`. Units that are not measured are listed in the report; `handoff.requireNotes` makes a unit with neither pins nor anatomy a warning or an error.
 
@@ -134,16 +133,7 @@ A unit replaced or dropped in a version keeps its file until the handoff archive
 Check: `python3 -I skills/annotate/scripts/spec_md.py check <folder>` must show no `ERROR:`. A folder without `screens/` (the package source folder) skips the screen, pin and image checks with one NOTE; pass `--screens <shots>/screens.json` to run them there. Handle every `WARN:` (add the screen to a unit or to "Not matched"; note a DS version mismatch).
 
 ## 9. HTML viewer (only when someone asks)
-Default: do not make it. When BA, QC or the user wants pinned screenshots and an image wireflow:
-
-```
-python3 -I skills/annotate/scripts/spec_md.py html <folder> --img <shots dir>
-```
-
-- Writes a self-contained `design-spec.html` next to `spec/`, no JavaScript (mail filters accept it). Images use paths relative to the HTML file: send the HTML with the shots folder. Without `--img`, screen cells show the route.
-- The page chrome uses its own `--kit-*` variables (light and dark); the DS bundle is embedded in a low-priority layer.
-- Never edit the HTML: fix the Markdown or JSON and generate again.
-- Check in a browser at 1280 and 400 px: no broken image, no horizontal scroll, no console error, pin numbers match the pin tables.
+Default: do not make it. When BA, QC or the user wants pinned screenshots and an image wireflow: `python3 -I skills/annotate/scripts/spec_md.py html <folder> --img <shots dir>`, then the checks in [references/html-viewer.md](references/html-viewer.md). Never edit the HTML: fix the Markdown or JSON and generate again.
 
 ## 10. Self-check before delivery
 - `check` has no error; every warning handled.
