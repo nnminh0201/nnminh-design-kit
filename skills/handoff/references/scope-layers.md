@@ -18,6 +18,11 @@ Order in `<head>`: the seed script is the first element after `<head>` (after `<
 
 The layer script is inlined into the page, so the package still has no loose `.js` file.
 
+## Rules
+
+- **Lock rules:** never disable (`disabled`, `aria-disabled`, dimming, cursor, colour). Block with a capture-phase listener before app code runs (click, Enter/Space, focus and typing in fields, drop, dragover, paste), then show the DS toast (`lock.toast`: the app's toast function with its `args`, or the DS toast classes and icon from `catalog.md` / `ds.json > toast`). No stacked toasts. Wrap the app's navigation functions (`nav_functions`, keys mapped to files in `page_keys`) and `window.open` as a fallback; pages are compared on resolved paths. Read how each function resolves a path: relative to the app root (`X.nav('chat/index.html')` from `notes/`) needs `{"name": "X.nav", "base": "app"}` (or `nav_base: "app"`), else every valid page change is blocked. A control in scope on one route only: `allow_when`. State the package needs on load (a dismissed notice of another work item): `seed` (its own script at the top of `<head>`, before the app's scripts, so code that reads it while loading sees it). A page of the package that must not open from one control (the same page with another feature's hash in a new tab): `open_block` (regex). Scan pages for static `<a>`, `window.open`, shortcuts so the list is complete.
+- **Hide rules:** `display:none !important` block on stable selectors (also hides late-rendered and mobile tab-bar items). Hide containers left empty (group titles, dividers, button groups, stat cards). Hidden default tab: switch to the first visible one through the layer. Shortcuts of hidden features: stopped silently. A route of a dropped page: redirect to the package entry.
+
 ## `pkg.json > lock`
 
 ```json
