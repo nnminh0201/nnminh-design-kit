@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.31.0 · 2026-12-27
+Short sessions cost fewer tokens than one long one, but every session opened its own pull request, so one PBI ended up spread over several and nobody could tell which held the latest version. A work item now has one open pull request, and any session continues it.
+
+Added
+- Kit rule `PRC-903` (must, activities `pr`, `commit`): one open pull request per work item and repository; the title starts with the PBI code or the task name. With its Vietnamese text.
+- `scripts/work.py`: `list` (open pull requests with their latest commit and conflicts), `find <PBI or name>`, `start <PBI or name>` (checks the pull request's branch out at the latest pushed commit; never drops uncommitted or unpushed work). Reads GitHub with `gh api`; never commits, pushes, opens or merges.
+- `pbi.md` has a section "Where it stands" (agreed, open, next), rewritten at the end of each round, so the next session does not need the old conversation. `context` says so.
+
+Changed
+- `prototype` opens a PR when the user asks or the project's rules say so.
+
+Upgrade
+- Re-export the rules block (`rules.py export --format claude --into CLAUDE.md`). PBI folders made before this version get the section the next time someone works on them.
+
+Tests: `work.py --selftest` (matching by code and by name; two clones that take turns on one branch; refuses to drop local work), `rules.py --selftest`, `tests/e2e.py`; version 0.31.0.
+
 ## 0.30.0 · 2026-12-27
 A second round on token cost, after measuring a project that has to fit a Claude Pro plan. Three costs came from the kit: skill bodies that hold parts only some runs need, a rules block that repeats the same 40 app ids after most rules, and parallel branches that both take the next decision id, so one of them is renumbered by hand, file by file.
 

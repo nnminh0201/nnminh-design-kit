@@ -4,7 +4,7 @@
 Layer 1, modules: <paths.context>/modules/<app>/<slug>.md, one file per functional area. It describes the current
 state only; every rule or flow line cites its source, e.g. "(PBI <id>, D-012)".
 Layer 2, PBIs: <paths.context>/pbi/<id>/ with
-  pbi.md      header (app, modules, status, version, handoff, figma, source) + goal, scope, generated trace
+  pbi.md      header (app, modules, status, version, handoff, figma, source) + goal, scope, where it stands, generated trace
   yeu-cau.md  source requirements, quoted word for word
   hoi-dap.md  questions to PO/BA and verbatim answers
   delta.md    per module: ADDED / MODIFIED / REMOVED lines (THÊM / SỬA / BỎ in Vietnamese)

@@ -159,7 +159,7 @@ Follow [references/figma-frame.md](references/figma-frame.md#compare-the-build-w
 
 ## Step 7. Save and report
 
-- Save the files. Add an entry to `paths.changelog` (date, app, screens, DS version, tests). Open a PR only if the user asks, following the project's own branch and PR rules (`rules.py list --skill pr`); never merge.
+- Save the files. Add an entry to `paths.changelog` (date, app, screens, DS version, tests). Open a PR only if the user asks or the project's rules say so, following its branch and PR rules (`rules.py list --skill pr`: one open PR per work item, `scripts/work.py`); never merge without the user's yes.
 - Optional project step after a build (`kit.config.json > prototype.post`, off by default; for example the project's own preview or publish script): `python3 <kit>/scripts/kitconf.py hook prototype.post --app <app>` runs it in the project root and prints its output and exit code. Run it only when it is set and the user wants it this time; the kit itself never publishes.
 - Decision log (if the project has one): each `approved` decision you built → `decisions.py set <id> implemented --note "<app, screens>"`. Design choices you made that nobody approved → `decisions.py add --status proposed`, and list them in the report.
 - Short report:
