@@ -94,7 +94,7 @@ Which skill does what:
 - Every change to an app or the DS gets an entry in `{{CHANGELOG}}`: date, app, version, what changed, tests.
 - DS changes bump the profile version: patch for small fixes, minor for a new component, major for breaking token changes; then `sync` brings it into the apps.
 - Documentation that depends on the DS (catalogue, rules, component pages) changes in the same branch and PR as the DS change.
-- Work on a branch. Open a PR only when asked. Never merge on your own.
+- Work on a branch. Open a PR only when asked. Never merge on your own. One open PR per work item: `python3 <kit>/scripts/work.py start <PBI or task name>` before the first edit continues it (rule PRC-903).
 - Never write secrets, passwords, tokens, real site URLs or personal data into the repository, a PR or a report.
 - Prototypes are demos and references for developers, not production code.
 

@@ -70,7 +70,7 @@ Layer 1 says what the product does today; layer 2 says what one PBI changes. A P
 |---|---|---|
 | Product | `product-overview.md`, `personas.md`, `ux-principles.md`, `constraints.md`, `business-rules.md` (standing rules only) | The same for every PBI |
 | Module | `modules/<app>/<slug>.md` | Purpose, main screens, standard flows, standing rules, terms, and a generated list of the PBIs that touched it. Every line ends with its source: "(PBI 1234, D-012)" |
-| PBI | `pbi/<id>/pbi.md` | Header (app, modules, status, version, handoff folder, Figma, source), goal, scope, generated trace (decisions in scope, plans, package, Figma) |
+| PBI | `pbi/<id>/pbi.md` | Header (app, modules, status, version, handoff folder, Figma, source), goal, scope, where it stands (rewritten each round), generated trace (decisions in scope, plans, package, Figma) |
 | | `pbi/<id>/yeu-cau.md` | Source requirements quoted word for word |
 | | `pbi/<id>/hoi-dap.md` | Questions to PO/BA, verbatim answers, the decision each answer led to |
 | | `pbi/<id>/delta.md` | One `## <app>/<module>` section each, lines starting ADDED:, MODIFIED:, REMOVED: (THÊM:, SỬA:, BỎ:) with their source |
@@ -86,6 +86,8 @@ PBI status: `active` → `handed-off` → `merged`; `handed-off` → `active` (r
 | Handoff of a PBI (`handoff` step 7) | Merge each delta line into its module, citing "(PBI <id>, …)"; `set <id> handed-off --version <v>`; `merge <id> --by "<name>"`; `check --id <id> --strict` |
 | "Where does this rule come from", "what did PBI X change" | `python3 $P trace <id>`; in a module, the citation at the end of the line |
 | After any change | `python3 $P index` (index, traces, module PBI lists); `python3 $C check` includes the two layers |
+
+Many sessions on one PBI share one open pull request (rule `PRC-903`): `python3 <kit>/scripts/work.py start <id>` before the first edit, `work.py list` for "which PBIs wait for approval". At the end of a round, rewrite "Where it stands" in `pbi.md` (agreed, open, next; at most 10 lines; add the section to an older file): the next session reads that, not the old conversation.
 
 Moving an existing project: one module at a time, starting with the PBIs in progress; never move all PBIs in one go. A rule in `business-rules.md` that only one PBI needs moves to that PBI's module with its citation; quoted text stays verbatim.
 
