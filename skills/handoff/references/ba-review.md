@@ -39,6 +39,10 @@ Changed something while BA is still looking? Update the board and run `request` 
 - A new or changed screen: `request` writes a message with only those screens and names the version BA approved before.
 - First version packaged with this gate, on a board BA already knows from an earlier package: pass `--screens` with the new and changed screens of `shots/changed.json` (capture with `--baseline <previous screens.json>`), else BA gets the whole board.
 
+## Packaging without BA
+
+Only when the user says so (BA away, an urgent release): `pkg.py finalize --without-ba-review "<reason>"`, or `KIT_WITHOUT_BA_REVIEW="<reason>"` before a project build script that calls `finalize`. The reason is kept in `ba-review.json` and goes in the report. It covers one zip; the next one asks again.
+
 ## Limits
 
 - Screens are compared by a coarse fingerprint of the capture (blocks of 48 px). A changed label or a small icon counts; rendering noise between two sessions does not. A screen caught in the middle of an animation, or showing today's date, can count as changed: look at it, then ask BA or use the waiver with that reason.

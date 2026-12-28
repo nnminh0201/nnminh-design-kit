@@ -65,7 +65,8 @@ Commands:
       Figma gate: every screen needs a node (pkg.json > figma) unless --allow-missing-figma; then pkg.json > status is
       "awaiting-figma" (draft, screens listed in awaiting_figma; spec gets a "Figma: <not yet>" line), else "final".
       BA gate (handoff.baReview: off, warn, require): BA approved the board as it is now (ba_review.py). "require" stops
-      before anything is written; --without-ba-review "<reason>" goes on and records the reason in ba-review.json.
+      before anything is written; --without-ba-review "<reason>" (or KIT_WITHOUT_BA_REVIEW,
+      for a project build script) goes on and records the reason in ba-review.json.
 
   pkg.py relink   --pkg "<package folder>" --config pkg.json [--zip [<zip path>]]
       For a package finalized as awaiting-figma, after the wireflow skill mapped the screens (setmap): write the Figma
@@ -1800,13 +1801,13 @@ def main():
     f.add_argument("--config", required=True)
     f.add_argument("--zip", nargs="?", const="auto", default="", help="zip path; no value = <zipName>.zip next to the package")
     f.add_argument("--allow-missing-figma", action="store_true", help="only when the user accepts a draft without a wireflow")
-    f.add_argument("--without-ba-review", metavar="REASON", default="",
+    f.add_argument("--without-ba-review", metavar="REASON", default=os.environ.get("KIT_WITHOUT_BA_REVIEW", ""),
                    help="handoff.baReview: zip although BA has not approved the board (only when the user says so); recorded in ba-review.json")
     rl = sub.add_parser("relink", help="fill Figma links of a finalized (awaiting-figma) package, status final, re-zip")
     rl.add_argument("--pkg", required=True)
     rl.add_argument("--config", required=True)
     rl.add_argument("--shots", default="", help="capture folder: also checks that no screen changed since BA approved (handoff.baReview)")
-    rl.add_argument("--without-ba-review", metavar="REASON", default="",
+    rl.add_argument("--without-ba-review", metavar="REASON", default=os.environ.get("KIT_WITHOUT_BA_REVIEW", ""),
                    help="handoff.baReview: zip although BA has not approved the board (only when the user says so); recorded in ba-review.json")
     rl.add_argument("--zip", nargs="?", const="auto", default="", help="zip path; no value = <zipName>.zip next to the package")
     sm = sub.add_parser("smoke", help="run the unpacked package in Chromium: errors, 4xx, broken images, horizontal scroll")

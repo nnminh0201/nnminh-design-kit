@@ -902,6 +902,10 @@ def main():
     out = run(fin + ["--without-ba-review", "BA is away"], d)
     check("BA review skipped" in out and json.loads((item / "ba-review.json").read_text())["waived"]["reason"] == "BA is away",
           "--without-ba-review records the reason", out)
+    os.environ["KIT_WITHOUT_BA_REVIEW"] = "urgent release"
+    out = run(fin, d)
+    del os.environ["KIT_WITHOUT_BA_REVIEW"]
+    check("urgent release" in out, "KIT_WITHOUT_BA_REVIEW does the same for a build script", out)
     cfg["handoff"]["baReview"] = "off"
     write(d / "kit.config.json", json.dumps(cfg, indent=1))
     if browser:   # K-B9: the unpacked package in Chromium
