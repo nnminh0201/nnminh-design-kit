@@ -36,6 +36,7 @@ SELFTESTS = [
     [PY, KIT / "scripts/waves.py", "--selftest"],
     [PY, KIT / "scripts/nextstep.py", "--selftest"],
     [PY, S / "handoff/scripts/pkg.py", "--selftest"],
+    [PY, S / "handoff/scripts/ba_review.py", "--selftest"],
     [PY, S / "wireflow/scripts/demo_links.py", "--selftest"],
     [PY, S / "wireflow/scripts/figma_wireflow.py", "--selftest"],
     [PY, S / "validate/scripts/validation.py", "--selftest"],
@@ -341,8 +342,8 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.31.0"] * 3 and "## 0.31.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.31.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.32.0"] * 3 and "## 0.32.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.32.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     # shadcn is the kit default: preset of adopt, shell of the react and vue templates, rule in kickoff/prototype/explore
     T = KIT / "templates"
     rs, vs = (T / "react/src/components/AppShell.tsx").read_text(), (T / "vue/src/components/AppShell.vue").read_text()
@@ -875,6 +876,34 @@ def main():
     check(pcj["status"] == "final" and "awaiting_figma" not in pcj and all(x.get("figma") for x in sj)
           and (pkg / "spec/flows.md").read_text() == flows_before and zp.is_file() and "post zip True" in out,
           "relink: Figma links filled, status final, zip rebuilt, other files unchanged (K-B5)", out)
+    # handoff.baReview: no zip until BA approved the board as it is now
+    from PIL import Image
+    BA = [PY, "-I", S / "handoff/scripts/ba_review.py"]
+    if not browser:
+        for sid in ("S01", "S02", "S03"):
+            Image.new("RGB", (640, 480), "white").save(item / "shots" / (sid + ".png"))
+    cfg["handoff"]["baReview"] = "require"
+    write(d / "kit.config.json", json.dumps(cfg, indent=1))
+    before = (item / "pkg.json").read_text(), zp.stat().st_mtime_ns
+    out = run(fin, d, expect=1)
+    check("BA has not been asked" in out and "--without-ba-review" in out and before == ((item / "pkg.json").read_text(), zp.stat().st_mtime_ns),
+          "handoff.baReview require: finalize stops before anything is written", out)
+    out = run(BA + ["request", "--config", item / "pkg.json", "--shots", item / "shots", "--ask", "Which label?"], d)
+    check("node-id=1-1" in out and "PBI 1234" in out and "Which label?" in out and "not sent" in out, "ba_review.py request: the message, nothing sent", out)
+    check("waiting for BA" in run(rl, d, expect=1) and "PBI" not in run(BA + ["status", "--config", item / "pkg.json"], d, expect=1),
+          "relink waits for BA too; status exits 1")
+    run(BA + ["approve", "--config", item / "pkg.json"], d)
+    check("BA review: approved by BA" in run(fin, d), "finalize goes on after approve")
+    im = Image.open(item / "shots/S02.png").convert("RGB")
+    im.paste((200, 30, 30), (60, 60, 120, 80))
+    im.save(item / "shots/S02.png")
+    out = run(fin, d, expect=1)
+    check("1 screen(s) differ" in out and "S02" in out, "a screen changed after the approval stops finalize", out)
+    out = run(fin + ["--without-ba-review", "BA is away"], d)
+    check("BA review skipped" in out and json.loads((item / "ba-review.json").read_text())["waived"]["reason"] == "BA is away",
+          "--without-ba-review records the reason", out)
+    cfg["handoff"]["baReview"] = "off"
+    write(d / "kit.config.json", json.dumps(cfg, indent=1))
     if browser:   # K-B9: the unpacked package in Chromium
         out = run([PY, S / "handoff/scripts/pkg.py", "smoke", zp, "--widths", "400,1280"], d)
         check("Smoke Design - 1234.zip: 2 route(s) x 2 width(s)" in out and out.rstrip().endswith("OK"), "pkg.py smoke on the zip (K-B9)", out)

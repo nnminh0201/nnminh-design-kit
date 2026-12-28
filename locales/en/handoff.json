@@ -50,5 +50,19 @@
  "handoff.spec.anatomy": "Block anatomy (measured from the prototype): [anatomy/{code}.md](../anatomy/{code}.md)",
  "handoff.gaps.title": "# Open questions",
  "handoff.gaps.intro": "Developers or their agents write every point that the spec, the block anatomy and the prototype all leave open. Do not guess and build. BA answers in the last column; the next version of the package moves the answer into the spec.",
- "handoff.gaps.cols": "| Unit | Screen | Question | Asked by | BA answer |\n|---|---|---|---|---|"
+ "handoff.gaps.cols": "| Unit | Screen | Question | Asked by | BA answer |\n|---|---|---|---|---|",
+ "handoff.ba.open.first": "Hi, the design of {item} · {title} ({app}), v{version}, is on Figma. Please review it there before I build the handoff package.",
+ "handoff.ba.open.again": "Hi, {item} · {title} ({app}), v{version}, is updated after your comments (round {round}). Please look at it again before I build the handoff package.",
+ "handoff.ba.open.version": "Hi, {item} · {title} ({app}), v{version}, has changes since the review you approved (v{old}). Please review them before I build the handoff package.",
+ "handoff.ba.board": "Figma: {url}",
+ "handoff.ba.scope": "Scope: {n} screens",
+ "handoff.ba.scopeFlows": "Scope: {n} screens, {flows} flows",
+ "handoff.ba.screens": "Screens to look at ({n}):",
+ "handoff.ba.more": "also {ids} (on the same board)",
+ "handoff.ba.unchanged": "The other {n} screens are unchanged.",
+ "handoff.ba.fixed": "What changed:",
+ "handoff.ba.ask": "Please settle:",
+ "handoff.ba.how": "Put comments on the screen itself in Figma.",
+ "handoff.ba.reply": "When you are done, reply here with \"{item} OK to package\" or \"{item} needs changes\".",
+ "handoff.ba.due": "Please answer by {due}."
 }

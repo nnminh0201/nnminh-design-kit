@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.32.0 · 2026-12-28
+BA saw the design for the first time in a package that was already built and mailed, so every comment meant another package. BA can now review the Figma board first: the kit writes the chat message, waits, and builds the zip only after BA's OK.
+
+Added
+- `handoff.baReview` (`off`, `warn`, `require`; default `off`) and step 8b of `handoff`, between the wireflow board and the zip.
+- `skills/handoff/scripts/ba_review.py`: `request` (the chat message: the whole board the first time, afterwards only the screens that look different from what BA saw, each with its Figma link), `changes`, `approve`, `status` (one work item, or every one that waits). State in `ba-review.json` next to `pkg.json`. It never sends anything.
+- `pkg.py finalize` and `relink` stop (`require`) or warn until BA approved the screens as they are now. A later version with the same screens needs no new review. `--without-ba-review "<reason>"` goes on and records why.
+- `references/ba-review.md`: who does what, a round of changes, later versions, limits. Messages in English and Vietnamese.
+
+Upgrade
+- Nothing changes until the project sets `handoff.baReview`.
+
+Tests: `ba_review.py --selftest` (messages of the three kinds, rounds, later versions, a soft second capture that must pass, a short label that must not, stop, warn and waiver), `tests/e2e.py` (`finalize` and `relink` with the gate; version 0.32.0).
+
 ## 0.31.0 · 2026-12-27
 Short sessions cost fewer tokens than one long one, but every session opened its own pull request, so one PBI ended up spread over several and nobody could tell which held the latest version. A work item now has one open pull request, and any session continues it.
 

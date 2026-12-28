@@ -64,11 +64,14 @@ Commands:
 
       Figma gate: every screen needs a node (pkg.json > figma) unless --allow-missing-figma; then pkg.json > status is
       "awaiting-figma" (draft, screens listed in awaiting_figma; spec gets a "Figma: <not yet>" line), else "final".
+      BA gate (handoff.baReview: off, warn, require): BA approved the board as it is now (ba_review.py). "require" stops
+      before anything is written; --without-ba-review "<reason>" goes on and records the reason in ba-review.json.
 
   pkg.py relink   --pkg "<package folder>" --config pkg.json [--zip [<zip path>]]
       For a package finalized as awaiting-figma, after the wireflow skill mapped the screens (setmap): write the Figma
       links into screens/screens.json, the "Figma:" lines and Figma columns of spec/*.md and the board link of AGENTS.md,
-      set status final and re-zip. Nothing else changes (no capture, no archive, no changelog trim). Then run share.
+      set status final and re-zip (same BA gate as finalize; --shots compares the images too). Nothing else changes (no capture,
+      no archive, no changelog trim). Then run share.
 
   pkg.py smoke    <zip | package folder> [--widths 400,768,1280] [--keep]
       Unzip to a temp folder, serve it over HTTP from the package folder and open every route of screens/screens.json
@@ -96,6 +99,7 @@ HERE = Path(__file__).resolve().parent
 KIT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(KIT / "scripts"))
 sys.path.insert(0, str(KIT / "skills" / "context" / "scripts"))
+sys.path.insert(0, str(HERE))
 from kitconf import load, t, version_label, spec_files, csv_header, for_app  # noqa: E402
 import kitconf  # noqa: E402
 import design  # noqa: E402   (design.py imports pkg only inside a function, so this is no cycle)
@@ -1211,6 +1215,9 @@ def cmd_finalize(a):
         if cfg["handoff"].get("figmaRequired", True) and not a.allow_missing_figma:
             die(msg + " Draft without a wireflow (only when the user agrees): add --allow-missing-figma.")
         print("NOTE " + msg)
+    else:   # a draft awaiting Figma has nothing BA could review: relink runs this gate later
+        import ba_review
+        ba_review.enforce(cfg, pc, a.config, shots=a.shots, waive=a.without_ba_review)
     set_status(a.config, pc, "awaiting-figma" if (nofig or not pc.get("figma_file")) else "final", nofig)
     zpath = (Path(a.zip) if a.zip != "auto" else pkg.parent / (want + ".zip")) if a.zip else ""
     run_hook(cfg, "pre", pkg=pkg, config=a.config, zip=zpath)
@@ -1308,6 +1315,8 @@ def cmd_relink(a):
     if nofig or not pc.get("figma_file"):
         die("still no Figma node for " + (", ".join(nofig[:12]) if pc.get("figma_file") else "the package (no figma_file)")
             + ": build or update the board with the wireflow skill, then figma_wireflow.py setmap --config " + str(a.config))
+    import ba_review
+    ba_review.enforce(cfg, pc, a.config, shots=a.shots or None, ids=[x["id"] for x in scr], waive=a.without_ba_review)
     for e in scr:
         e["figma"] = figma_url(pc, e["id"])
     sj.write_text(json.dumps(scr, ensure_ascii=False, separators=(",", ":")).replace('},{"id"', '},\n{"id"'), encoding="utf-8")
@@ -1791,9 +1800,14 @@ def main():
     f.add_argument("--config", required=True)
     f.add_argument("--zip", nargs="?", const="auto", default="", help="zip path; no value = <zipName>.zip next to the package")
     f.add_argument("--allow-missing-figma", action="store_true", help="only when the user accepts a draft without a wireflow")
+    f.add_argument("--without-ba-review", metavar="REASON", default="",
+                   help="handoff.baReview: zip although BA has not approved the board (only when the user says so); recorded in ba-review.json")
     rl = sub.add_parser("relink", help="fill Figma links of a finalized (awaiting-figma) package, status final, re-zip")
     rl.add_argument("--pkg", required=True)
     rl.add_argument("--config", required=True)
+    rl.add_argument("--shots", default="", help="capture folder: also checks that no screen changed since BA approved (handoff.baReview)")
+    rl.add_argument("--without-ba-review", metavar="REASON", default="",
+                   help="handoff.baReview: zip although BA has not approved the board (only when the user says so); recorded in ba-review.json")
     rl.add_argument("--zip", nargs="?", const="auto", default="", help="zip path; no value = <zipName>.zip next to the package")
     sm = sub.add_parser("smoke", help="run the unpacked package in Chromium: errors, 4xx, broken images, horizontal scroll")
     sm.add_argument("package", help="package zip or folder")

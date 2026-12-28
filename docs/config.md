@@ -131,6 +131,7 @@ Scripts find `kit.config.json` by walking up from the current directory. `script
 | `handoff.gaps` | write the template `gaps.md` (open questions from developers and their agents) into a package with a spec | `true` | `handoff` |
 | `handoff.design` | pack the confirmed sections of the project `DESIGN.md` into the package as `DESIGN.md` (token values resolved, reference screens as Figma links, no screen images); `AGENTS.md` then lists it as the last source. Skipped without the project file or a confirmed section | `true` | `handoff` |
 | `handoff.personaReview` | step 2 of `handoff` reads `persona.py status` (the persona walkthrough of `review`): `require` stops while the report is missing, stale or incomplete; `warn` says so and goes on; `off` skips | `require` | `handoff` |
+| `handoff.baReview` | step 8b of `handoff`: BA approves the Figma board before the zip (`ba_review.py`). `require`: `finalize` and `relink` stop until BA approved the screens as they are now; `warn` says so and goes on; `off` skips | `off` | `handoff` |
 | `email.subject` | subject template | as above | `share` |
 | `email.attachLimitMB` | largest zip attached to a draft; bigger zips get a link instead | `3` (what mail connectors usually accept per call) | `share` |
 | `email.demoLinks` | `false`: the email has no demo, prototype or flow link at all | `true` | `share` |
