@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.32.0 · 2026-12-28
+`explore` was slow to change: each direction was a page of 570 to 740 KB, almost all of it embedded DS CSS, the user could not touch it, and the skill had no step for edits before the decision. Directions now go on one private Claude Design canvas, where the user moves and retypes things by hand and Claude reads the result back.
+
+Added
+- `explore.py init --canvas [--screen desktop|phone]`: one artboard per direction in `board/`, about 1 KB before content, DS CSS linked instead of embedded.
+- `explore.py board <slug> --out <folder>`: checks the exploration and writes the canvas files (index, artboards, the profile's current DS CSS and fonts) with the list for the artifact tool. `--url` records the canvas link; after that the canvas is never rebuilt from the repository copy, so hand edits are not lost.
+- `skills/explore/references/canvas.md`: drawing, sending, edit rounds, reading back before the decision.
+
+Changed
+- `explore` uses the canvas when the session has artifact tools with the Design type, and keeps the HTML pages and `compare.html` when it does not. Both have an edit round before the decision; an edit request no longer ends up in the decision reason.
+- `check` on a canvas exploration: a token name the DS does not define is an error. A raw colour is an error until the canvas exists, then a warning, because the user may have picked it by hand. `prototype` maps it to a token.
+
+Upgrade
+- Nothing to do. Existing explorations keep working.
+
+Tests: `explore.py --selftest`, `tests/e2e.py`; version 0.32.0.
+
 ## 0.31.0 · 2026-12-27
 Short sessions cost fewer tokens than one long one, but every session opened its own pull request, so one PBI ended up spread over several and nobody could tell which held the latest version. A work item now has one open pull request, and any session continues it.
 

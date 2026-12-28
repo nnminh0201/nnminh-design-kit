@@ -2,7 +2,7 @@
 """Design explorations: two to four directions for one design question, a comparison page and the decision.
 
 Commands:
-  explore.py init <slug> --title "..." [--question "..."] [--directions 3] [--app acme-web] [--axes density,layout,motion]
+  explore.py init <slug> --title "..." [--question "..."] [--directions 3] [--app acme-web] [--axes density,layout,motion] [--canvas [--screen desktop|phone]]
       Create <paths.explorations>/<slug>/: brief.md, directions.json and one HTML page per direction
       (a/index.html, b/index.html, ...) with the DS CSS embedded, theming defaults on <html>, the
       version label and an "exploration" banner. Never overwrites: an existing folder is an error.
@@ -12,6 +12,14 @@ Commands:
       tokens.roles.easing role, an optional easing token per direction (key "easing" in axes; with
       easing alone the motion axis carries the easing value only). A density or motion axis the DS
       offers no values for is an error (motion: neither role has tokens).
+      --canvas: directions for a Claude Design canvas instead of HTML pages: board/Main.dc.html (a),
+      board/B.dc.html, ... Each is markup only; the DS CSS is linked, not embedded.
+  explore.py board <slug> --out <folder>
+      For --canvas explorations: check, then write the canvas files (project/canvas.json, the artboards and the
+      current DS CSS with its fonts) into an empty folder outside the repository and print the list for the
+      artifact tool. Uploads nothing.
+  explore.py board <slug> --url <canvas link>
+      Record the canvas link after it was created. From then on the canvas is the live copy.
   explore.py check <slug>
       Validate the exploration: every direction page exists, embeds the DS markers and the version meta,
       has no raw hex/rgb colours outside the DS block; directions.json has a name, summary, pros, cons
@@ -37,12 +45,13 @@ import datetime as dt
 import html
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(KIT / "scripts"))
-from kitconf import load, t, for_app, css_tokens  # noqa: E402
+from kitconf import load, t, for_app, css_tokens, ds_path  # noqa: E402
 from dshtml import ds_css, wrap_css, html_attrs, version_meta  # noqa: E402
 
 LETTERS = "abcd"
@@ -51,6 +60,9 @@ SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 RAW_COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(")
 E = html.escape
 AXES = ("density", "layout", "motion")
+SCREENS = {"desktop": (1440, 900), "phone": (390, 844)}
+CANVAS_URL = re.compile(r"^https://claude\.(?:ai|com)/(?:code/)?artifact/[A-Za-z0-9-]+$")
+SUPPORT = '<script src="./support.js"></script>'
 
 
 def die(msg):
@@ -77,6 +89,13 @@ def write_json(d, data):
 
 def today():
     return dt.date.today().isoformat()
+
+
+def page_path(data, letter):
+    """The file of one direction, relative to the exploration folder."""
+    if data.get("canvas"):
+        return Path("board") / ("Main.dc.html" if letter == "a" else letter.upper() + ".dc.html")
+    return Path(letter) / "index.html"
 
 
 # ---------- axes of difference ----------
@@ -230,6 +249,127 @@ def direction_page(cfg, title, letter, css):
            title=E(title), css=wrap_css(cfg, css), banner=banner, label=label)
 
 
+# ---------- canvas (Claude Design) ----------
+
+def ds_folder(cfg):
+    """Folder name of the DS on the canvas: ds.json > name as [a-z0-9-]."""
+    return re.sub(r"[^a-z0-9]+", "-", str(cfg["_ds"].get("name") or "").lower()).strip("-")[:64] or "ds"
+
+
+def css_link(cfg):
+    return '<link rel="stylesheet" href="ds/%s/ds.css">' % ds_folder(cfg)
+
+
+def artboard(cfg, title, letter, screen):
+    meta = version_meta(cfg)
+    w, h = SCREENS[screen]
+    size = "min-height: %dpx" % h if screen == "desktop" else "width: %dpx; height: %dpx; overflow: hidden" % (w, h)
+    return """<!doctype html>
+<html lang="{lang}"{attrs}>
+<head>
+<meta charset="utf-8">
+<title>{letter} · {title}</title>
+{support}
+{link}
+{meta}
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{{margin:0}}
+</style>
+</helmet>
+<div{attrs} style="{size}; box-sizing: border-box; display: flex; flex-direction: column">
+<!-- Direction {letter}: DS classes and tokens only, written as plain markup so it can be edited on the canvas. -->
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{{"$preview":{{"width":{w},"height":{h}}}}}'>
+class Component extends DCLogic {{
+  renderVals() {{ return {{}}; }}
+}}
+</script>
+</body>
+</html>
+""".format(lang=E(cfg.get("language", "en")), attrs=html_attrs(cfg), letter=letter.upper(), title=E(title), support=SUPPORT,
+           link=css_link(cfg), meta='<meta name="%s" content="%s">' % (E(meta[0]), E(meta[1])) if meta else "",
+           size=size, w=w, h=h)
+
+
+def canvas_index(cfg, data, now):
+    """project/canvas.json: one frame per direction in a row, and a note under each with its trade-offs."""
+    w, h = SCREENS[data["canvas"]["screen"]]
+    step = max(w, 420) + 80
+    boards, notes, order = {}, {}, []
+    for n, x in enumerate(data["directions"]):
+        name = page_path(data, x["id"]).name
+        order.append(name)
+        boards[name] = {"x": n * step, "y": 0, "w": w, "h": h, "title": "%s · %s" % (x["id"].upper(), x["name"])}
+        if data["canvas"]["screen"] == "desktop":
+            boards[name]["expand"] = "fill"
+        lines = [x["summary"]]
+        for k in ("pros", "cons", "risks"):
+            vals = [str(v) for v in x.get(k) or [] if str(v).strip()]
+            if vals:
+                lines += ["", t(cfg, "explore." + k)] + ["- " + v for v in vals]
+        notes["note-" + x["id"]] = {"x": n * step, "y": h + 120, "w": min(max(w, 420), 800), "size": 28, "text": "\n".join(lines)}
+    return {"v": 3, "createdOnFiles": {"v": 1, "at": now}, "title": data["title"], "launch": {"view": "canvas"}, "pages": [],
+            "boards": boards, "order": order, "notes": notes, "designSystems": []}
+
+
+def cmd_board(cfg, a):
+    d = folder(cfg, a.slug)
+    data = read_json(d)
+    if not data.get("canvas"):
+        die("%s has HTML pages, not a canvas (init --canvas makes one)" % a.slug)
+    if a.url:
+        if not CANVAS_URL.match(a.url):
+            die("--url must be the canvas link: https://claude.ai/artifact/<id>")
+        data["canvas"]["url"] = a.url
+        write_json(d, data)
+        print("Recorded the canvas: %s" % a.url)
+        return
+    if not a.out:
+        die("give --out <folder> or --url <canvas link>")
+    if data["canvas"].get("url"):
+        die("the canvas exists and may hold the user's edits: %s\nRead it and change it there (references/canvas.md)." % data["canvas"]["url"])
+    errs, warns = check_errors(cfg, d, data)
+    for m in ["WARN: " + w for w in warns] + ["ERROR: " + e for e in errs]:
+        print(m)
+    if errs:
+        die("fix the exploration first")
+    out = Path(a.out).resolve()
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        die("--out must be a new or empty folder: %s" % out)
+    if Path(cfg["_root"]).resolve() in [out] + list(out.parents):
+        die("--out must be outside the repository: the DS CSS copy is not committed")
+    css = ds_css(cfg)
+    if not css:
+        die("no DS CSS bundle found (ds.json > css.bundle)")
+    ds_out = out / "project" / "ds" / ds_folder(cfg)
+    ds_out.mkdir(parents=True)
+    (ds_out / "ds.css").write_text(css + "\n", encoding="utf-8")
+    src = Path(ds_path(cfg, cfg["_ds"]["css"]["bundle"])).resolve().parent
+    for ref in sorted(set(re.findall(r"""url\(\s*["']?([^"')\s]+)""", css))):
+        rel = re.split(r"[?#]", ref)[0]
+        if not rel or rel.startswith("/") or re.match(r"[a-z][a-z0-9+.-]*:", rel, re.I):
+            continue
+        f = (src / rel).resolve()
+        if src not in f.parents or not f.is_file():
+            print("WARN: not copied, the DS CSS names it: %s" % ref)
+            continue
+        target = ds_out / f.relative_to(src)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, target)
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    (out / "project" / "canvas.json").write_text(json.dumps(canvas_index(cfg, data, now), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    for x in data["directions"]:
+        p = page_path(data, x["id"])
+        shutil.copyfile(d / p, out / "project" / p.name)
+    print(json.dumps([{"as": f.relative_to(out).as_posix(), "path": str(f)} for f in sorted(out.rglob("*")) if f.is_file()], ensure_ascii=False))
+    print("Next: create the canvas and send these files (references/canvas.md), then: board %s --url <canvas link>" % a.slug)
+
+
 def cmd_init(cfg, a):
     d = folder(cfg, a.slug, must_exist=False)
     if d.exists():
@@ -255,22 +395,43 @@ def cmd_init(cfg, a):
                         "dsFit": {"available": [], "missing": []}, "effort": "", "status": "draft"} for i in range(n)],
         "decision": None,
     }
+    if getattr(a, "canvas", False):
+        data["canvas"] = {"screen": a.screen, "url": ""}
     if axes:
         data = dict(list(data.items())[:6] + [("axes", axes)] + list(data.items())[6:])
         for x in data["directions"]:
             x["axes"] = {k: "" for k in axis_keys(opts, axes)}
     write_json(d, data)
     for i in range(n):
-        (d / LETTERS[i]).mkdir()
-        (d / LETTERS[i] / "index.html").write_text(direction_page(cfg, a.title, LETTERS[i], css), encoding="utf-8")
+        page = d / page_path(data, LETTERS[i])
+        page.parent.mkdir(exist_ok=True)
+        page.write_text(artboard(cfg, a.title, LETTERS[i], a.screen) if data.get("canvas") else direction_page(cfg, a.title, LETTERS[i], css),
+                        encoding="utf-8")
     axes_line = t(cfg, "explore.briefAxes", axes=", ".join(t(cfg, "explore.axis." + k) for k in axis_keys(opts, axes))) if axes else ""
     (d / "brief.md").write_text(t(cfg, "explore.briefTemplate", title=a.title, question=a.question or "…",
                                   date=today(), app=a.app or "…", axes=axes_line), encoding="utf-8")
     print("Created %s with %d directions: %s" % (d.relative_to(cfg["_root"]), n, ", ".join(LETTERS[:n])))
-    print("Next: fill brief.md and directions.json, build each direction page, then check, compare, and ask the user to choose.")
+    print("Next: fill brief.md and directions.json, build each direction page, then check, %s, and ask the user to choose."
+          % ("board" if data.get("canvas") else "compare"))
 
 
 # ---------- check ----------
+
+def artboard_errors(cfg, i, text, css):
+    """(errors, raw colours, is empty) of one canvas artboard. css = the DS bundle text, for token names it defines."""
+    errs = ["direction %s: %s missing" % (i, label) for needle, label in (
+        (SUPPORT, "the support.js line"), (css_link(cfg), "the DS stylesheet link (%s)" % css_link(cfg)),
+        ("<x-dc>", "<x-dc>"), ("data-dc-script", "the data-dc-script block")) if needle not in text]
+    prefix = (cfg["_ds"].get("tokens") or {}).get("prefix")
+    if prefix and css:   # a misspelt token renders as the inherited value, which nobody notices on a canvas
+        known = set(re.findall(r"(--[A-Za-z0-9_-]+)\s*:", css + text))
+        unknown = sorted(n for n in set(re.findall(r"var\(\s*(--[A-Za-z0-9_-]+)", text)) if n.startswith(prefix) and n not in known)
+        if unknown:
+            errs.append("direction %s: not a DS token: %s" % (i, ", ".join(unknown)))
+    raw = RAW_COLOUR.findall(re.sub(r"""href="#[^"]*"|url\(\s*["']?#[^)]*\)""", "", text))
+    body = re.sub(r"<!--.*?-->|<helmet>.*?</helmet>", "", text.split("<x-dc>", 1)[-1].split("</x-dc>", 1)[0], flags=re.S)
+    return errs, raw, len(re.findall(r"<[a-z]", body)) < 2
+
 
 def check_errors(cfg, d, data):
     errs, warns = [], []
@@ -282,6 +443,7 @@ def check_errors(cfg, d, data):
     marker = cfg["_ds"]["css"]["marker"] if cfg.get("_ds") else {"begin": "@ds:begin", "end": "@ds:end"}
     meta = version_meta(cfg)
     names = set()
+    css = ds_css(cfg) if data.get("canvas") else ""
     for x in data.get("directions", []):
         i = x.get("id", "?")
         for k in ("name", "summary", "effort"):
@@ -298,11 +460,20 @@ def check_errors(cfg, d, data):
             if x["name"].strip().lower() in names:
                 errs.append("direction %s: two directions share the name %r" % (i, x["name"]))
             names.add(x["name"].strip().lower())
-        page = d / i / "index.html"
+        page = d / page_path(data, i)
         if not page.is_file():
             errs.append("direction %s: %s missing" % (i, page.relative_to(d)))
             continue
         text = page.read_text(encoding="utf-8")
+        if data.get("canvas"):
+            board_errs, raw, empty = artboard_errors(cfg, i, text, css)
+            errs.extend(board_errs)
+            if raw:   # once the canvas exists, a colour can be the user's own edit: prototype maps it to a token
+                (warns if data["canvas"].get("url") else errs).append(
+                    "direction %s: %d raw colour value(s), e.g. %s" % (i, len(raw), raw[0]))
+            if empty:
+                warns.append("direction %s: the artboard is still empty" % i)
+            continue
         if marker["begin"] not in text or marker["end"] not in text:
             errs.append("direction %s: DS CSS markers missing (%s … %s)" % (i, marker["begin"], marker["end"]))
         if meta and ('name="%s"' % meta[0]) not in text:
@@ -515,6 +686,8 @@ dd p {{ margin: 0; }}
 
 def cmd_compare(cfg, a):
     d = folder(cfg, a.slug)
+    if read_json(d).get("canvas"):
+        die("the canvas is the comparison page: use board")
     (d / "compare.html").write_text(compare_page(cfg, read_json(d)), encoding="utf-8")
     print("Wrote %s" % (d / "compare.html").relative_to(cfg["_root"]))
 
@@ -554,8 +727,10 @@ def cmd_choose(cfg, a):
     lines += ["- %s · %s" % (x["id"].upper(), x.get("name") or "") for x in data["directions"] if x["status"] == "rejected"] or ["- —"]
     lines += ["", t(cfg, "explore.decisionMdMeta", by=a.by or "—", on=today()), ""]
     (d / "decision.md").write_text("\n".join(lines), encoding="utf-8")
-    (d / "compare.html").write_text(compare_page(cfg, data), encoding="utf-8")
-    print("Recorded: %s chose %s (%s). Wrote decision.md and compare.html." % (a.by or "user", a.id.upper(), chosen.get("name") or ""))
+    if not data.get("canvas"):
+        (d / "compare.html").write_text(compare_page(cfg, data), encoding="utf-8")
+    print("Recorded: %s chose %s (%s). Wrote decision.md%s." % (a.by or "user", a.id.upper(), chosen.get("name") or "",
+                                                                "" if data.get("canvas") else " and compare.html"))
     if ctx_dir.is_dir():
         sys.path.insert(0, str(KIT / "skills" / "context" / "scripts"))
         import decisions  # noqa: E402
@@ -568,7 +743,7 @@ def cmd_choose(cfg, a):
                      + ("".join("\n- " + m for m in a.merge) if a.merge else ""),
             alternatives="\n".join("- " + o for o in others), by=a.by.strip())
         print("Decision log: %s (approved) %s" % (did, path.relative_to(cfg["_root"])))
-    print("Next: prototype, with %s/%s/index.html as the approved direction." % (d.relative_to(cfg["_root"]), a.id))
+    print("Next: prototype, with %s as the approved direction." % (d.relative_to(cfg["_root"]) / page_path(data, a.id)).as_posix())
 
 
 def cmd_list(cfg, a):
@@ -622,7 +797,7 @@ def _fixture(duration=True, easing=False):
 
 def _ns(slug, axes=None, n=2):
     return argparse.Namespace(slug=slug, title="Triage", question="How should a team triage tasks?", directions=n,
-                              app="acme-web", axes=axes)
+                              app="acme-web", axes=axes, canvas=False, screen="desktop")
 
 
 def _fill(d, axes):
@@ -635,8 +810,68 @@ def _fill(d, axes):
     return data
 
 
+def canvas_selftest():
+    import tempfile
+    d, cfg = _fixture()
+    dist = d / "ds" / "acme" / "dist"
+    (dist / "fonts").mkdir()
+    (dist / "fonts" / "a.woff2").write_bytes(b"font")
+    with (dist / "acme.css").open("a", encoding="utf-8") as f:
+        f.write("@font-face{font-family:A;src:url('fonts/a.woff2?v=1')}.i{background:url(data:image/png;base64,AA)}.o{background:url(../ds.json)}\n")
+    ns = _ns("cv", n=3)
+    ns.canvas = True
+    code, out = _quiet(cmd_init, cfg, ns)
+    assert code is None and "board" in out, out
+    x = folder(cfg, "cv")
+    assert sorted(p.name for p in (x / "board").iterdir()) == ["B.dc.html", "C.dc.html", "Main.dc.html"] and not (x / "a").exists()
+    assert max(p.stat().st_size for p in (x / "board").iterdir()) < 2000 and "--a-bg-page" not in (x / "board/B.dc.html").read_text()
+    data = read_json(x)
+    for v, name in zip(data["directions"], ("List", "Board", "Focus")):
+        v.update(name=name, summary="One idea.", pros=["fast"], cons=["dense"], effort="S")
+    write_json(x, data)
+    errs, warns = check_errors(cfg, x, data)
+    assert errs == [] and len([w for w in warns if "empty" in w]) == 3, (errs, warns)
+    b = x / "board" / "B.dc.html"
+    base = b.read_text(encoding="utf-8").replace("</div>\n</x-dc>", '<a class="a-btn" href="#add">Go</a></div>\n</x-dc>')
+    b.write_text(base.replace('class="a-btn"', 'class="a-btn" style="color: #ff0000"'), encoding="utf-8")
+    assert any("raw colour" in e and "direction b" in e for e in check_errors(cfg, x, data)[0])
+    b.write_text(base.replace('class="a-btn"', 'class="a-btn" style="gap: var(--a-space-4); padding: var(--a-space-5)"'), encoding="utf-8")
+    assert [e for e in check_errors(cfg, x, data)[0] if "token" in e] == ["direction b: not a DS token: --a-space-5"]
+    b.write_text(base.replace(SUPPORT, ""), encoding="utf-8")
+    assert any("support.js" in e for e in check_errors(cfg, x, data)[0])
+    b.write_text(base, encoding="utf-8")
+    errs, warns = check_errors(cfg, x, data)
+    assert errs == [] and not any("direction b" in w for w in warns), (errs, warns)
+    tmp = Path(tempfile.mkdtemp(prefix="explore-board-"))
+    B = lambda **k: argparse.Namespace(slug="cv", out=k.get("out"), url=k.get("url"))
+    code, out = _quiet(cmd_board, cfg, B(out=str(x / "out")))
+    assert code == 1 and "outside the repository" in out and not (x / "out").exists(), out
+    code, out = _quiet(cmd_board, cfg, B(out=str(tmp / "o")))
+    assert code is None and "ds.json" in out, out   # a file outside the bundle folder is named, not copied
+    files = json.loads(next(line for line in out.splitlines() if line.startswith("[")))
+    assert [f["as"] for f in files] == ["project/B.dc.html", "project/C.dc.html", "project/Main.dc.html", "project/canvas.json",
+                                        "project/ds/acme/ds.css", "project/ds/acme/fonts/a.woff2"], files
+    idx = json.loads((tmp / "o/project/canvas.json").read_text(encoding="utf-8"))
+    assert idx["order"] == ["Main.dc.html", "B.dc.html", "C.dc.html"] and idx["boards"]["B.dc.html"]["title"] == "B · Board"
+    assert idx["boards"]["B.dc.html"]["x"] >= idx["boards"]["Main.dc.html"]["w"] + 80 and "- fast" in idx["notes"]["note-a"]["text"]
+    code, out = _quiet(cmd_board, cfg, B(out=str(tmp / "o")))
+    assert code == 1 and "empty folder" in out, out
+    assert _quiet(cmd_board, cfg, B(url="https://example.com/artifact/x"))[0] == 1
+    assert _quiet(cmd_board, cfg, B(url="https://claude.ai/artifact/Ab1"))[0] is None
+    code, out = _quiet(cmd_board, cfg, B(out=str(tmp / "p")))
+    assert code == 1 and "user's edits" in out, "an existing canvas is never rebuilt from the repo copy"
+    b.write_text(base.replace('class="a-btn"', 'class="a-btn" style="color: #ff0000"'), encoding="utf-8")
+    errs, warns = check_errors(cfg, x, read_json(x))
+    assert errs == [] and any("raw colour" in w for w in warns), "a colour the user picked on the canvas does not block the decision"
+    assert _quiet(cmd_compare, cfg, B())[0] == 1
+    code, out = _quiet(cmd_choose, cfg, argparse.Namespace(slug="cv", id="b", reason="Clear", by="", merge=None))
+    assert code is None and "board/B.dc.html" in out and (x / "decision.md").is_file() and not (x / "compare.html").exists(), out
+    shutil.rmtree(tmp)
+    shutil.rmtree(d)
+
+
 def selftest():
-    import shutil
+    canvas_selftest()
     d, cfg = _fixture()
     opts = axis_options(cfg)
     assert opts == {"density": ["comfortable", "compact"], "layout": ["master-detail", "app-shell"],
@@ -782,6 +1017,10 @@ def main():
     p.add_argument("slug"); p.add_argument("--title", required=True); p.add_argument("--question")
     p.add_argument("--directions", type=int, default=3); p.add_argument("--app")
     p.add_argument("--axes", help="named axes of difference, any of: %s (comma-separated)" % ", ".join(AXES))
+    p.add_argument("--canvas", action="store_true", help="artboards for a Claude Design canvas instead of HTML pages")
+    p.add_argument("--screen", choices=sorted(SCREENS), default="desktop", help="artboard size with --canvas")
+    p = sub.add_parser("board", help="write the files of a Claude Design canvas, or record its link")
+    p.add_argument("slug"); p.add_argument("--out", help="new folder outside the repository"); p.add_argument("--url", help="link of the canvas")
     p = sub.add_parser("check", help="validate an exploration"); p.add_argument("slug")
     p = sub.add_parser("compare", help="write compare.html"); p.add_argument("slug")
     p = sub.add_parser("choose", help="record the user's choice")
@@ -795,7 +1034,7 @@ def main():
     if not app_id and slug and SLUG.match(slug) and (folder(cfg, slug, False) / "directions.json").is_file():
         app_id = read_json(folder(cfg, slug)).get("app")
     cfg = for_app(cfg, app_id)
-    {"init": cmd_init, "check": cmd_check, "compare": cmd_compare, "choose": cmd_choose, "list": cmd_list}[a.cmd](cfg, a)
+    {"init": cmd_init, "check": cmd_check, "compare": cmd_compare, "board": cmd_board, "choose": cmd_choose, "list": cmd_list}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":
