@@ -341,8 +341,8 @@ def main():
           "skills say snap shoots every state of the listed screens, and a screen's own viewports win")
     mk = json.loads((KIT / ".claude-plugin/marketplace.json").read_text())
     vers = [json.loads((KIT / ".claude-plugin/plugin.json").read_text())["version"], mk["metadata"]["version"], mk["plugins"][0]["version"]]
-    check(vers == ["0.31.0"] * 3 and "## 0.31.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
-          "version 0.31.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
+    check(vers == ["0.32.0"] * 3 and "## 0.32.0" in (KIT / "CHANGELOG.md").read_text(encoding="utf-8"),
+          "version 0.32.0 in plugin.json, marketplace.json (twice) and CHANGELOG", str(vers))
     # shadcn is the kit default: preset of adopt, shell of the react and vue templates, rule in kickoff/prototype/explore
     T = KIT / "templates"
     rs, vs = (T / "react/src/components/AppShell.tsx").read_text(), (T / "vue/src/components/AppShell.vue").read_text()

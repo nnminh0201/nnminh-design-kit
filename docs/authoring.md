@@ -11,7 +11,7 @@ Read this before you add or change a skill.
 | `adopt` | No DS yet: build a base DS profile from a preset (shadcn by default, or atelier) |
 | `define` | Analyse PM/BA requirements, questions, delivery plan, traceability |
 | `context` | Product context files and the decision log (status lifecycle, who decided) |
-| `explore` | Two to four design directions with the DS, comparison page, human decision before building |
+| `explore` | Two to four design directions with the DS on one editable Claude Design canvas (or HTML pages), human decision before building |
 | `prototype` | Build screens and flows with the DS; gates before new components and new pages |
 | `validate` | Browser checks of a prototype and one report: fail, needs a human, skipped |
 | `annotate` | Markdown spec per unit: screen captures, pins, computed styles mapped to tokens, flows |
