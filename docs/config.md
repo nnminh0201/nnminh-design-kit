@@ -310,7 +310,7 @@ A profile may live inside the project repository (recommended for a private DS) 
 | `product-context/` | Overview, personas, UX principles, business rules, constraints, `decisions/` | `context`, `explore`, `define`, `prototype`, `verify` | `paths.context` |
 | `DESIGN.md` | Feel, thesis, composition, patterns, what is beyond the prototype, dos and don'ts, reference screens, and a generated index of the DS and rules | `context` (`design.py`); `document`, `sync` (`design.py update`, index only); read by `explore`, `prototype`, `mockup`, `handoff`, `review` | `paths.design` |
 | `docs/plans/` | Requirement analysis, waves, traceability | `define` | `paths.plans` |
-| `docs/explorations/<slug>/` | Directions, comparison page, decision | `explore` | `paths.explorations` |
+| `docs/explorations/<slug>/` | Directions (`board/*.dc.html` for a canvas, `a/index.html`… for HTML pages), comparison page, decision | `explore` | `paths.explorations` |
 | `apps/<app>/` | Prototypes | `kickoff`, `prototype` | `apps[].path` |
 | `docs/validation/<app>/` | Validation plan, runs, baseline screenshots | `validate` | `paths.validation` |
 | `docs/validation/<app>/craft/<date>/` | Craft measure: `craft.json` and `craft.md` (never a baseline) | `validate` (`validation.py craft`), run by `review` critique and `prototype` step 6b | `paths.validation` |

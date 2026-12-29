@@ -1,6 +1,6 @@
 ---
 name: explore
-description: "Explore two to four meaningfully different design directions for one design question before building, all with the project's DS: a light HTML page per direction, a comparison page (side by side, phone/tablet/desktop), strengths, weaknesses, risks and DS fit for each, then a human decision that names the canonical direction and the reason. The chosen page becomes the input of `prototype`. Use when the user says 'show me options', 'explore directions', 'what are the ways to design this', 'compare layouts', when a plan wave has an open design question, or when a request could reasonably be designed in very different ways. Do not use to build the final screens (`prototype`), to plan from a PRD (`define`) or for visual styling outside the DS. Also use for the same request in any language."
+description: "Explore two to four meaningfully different design directions for one design question before building, all with the project's DS: one Claude Design canvas with an editable artboard per direction (or light HTML pages and a comparison page when the canvas tools are missing), strengths, weaknesses, risks and DS fit for each, then a human decision that names the canonical direction and the reason. The chosen artboard or page becomes the input of `prototype`. Use when the user says 'show me options', 'explore directions', 'what are the ways to design this', 'compare layouts', when a plan wave has an open design question, or when a request could reasonably be designed in very different ways. Do not use to build the final screens (`prototype`), to plan from a PRD (`define`) or for visual styling outside the DS. Also use for the same request in any language."
 ---
 
 # Explore: directions before decisions
@@ -26,12 +26,21 @@ Reason: an agent that builds the first idea turns a guess into a design decision
 | The user asks for options | Explore |
 | Unsure | Ask once: "explore 2–3 directions first, or build straight away?" |
 
+## Where to draw
+
+| Situation | Draw on |
+|---|---|
+| The session has artifact tools that offer the **Design** type (Claude Design) | One canvas: read [references/canvas.md](references/canvas.md) and use `init --canvas` |
+| No such tools, the user asks for local files, or the project forbids sending designs to claude.ai | HTML pages, as in steps 3 and 4 |
+
+The canvas is the default because the user can change a direction by hand and see it at once. Say in one line which one you use. The steps below hold for both; canvas.md replaces the page and `compare` parts of steps 3 and 4.
+
 ## Step 1. Frame the question
 
 - Load `kit.config.json` (`python3 <kit>/scripts/kitconf.py`). Missing → `kickoff`. No DS profile → `adopt`.
 - Read the DS profile (`ds.json`, `catalog.md`), the rules (above) and the input: the `define` plan wave (R-ids, S-ids, assumptions) or the written request. Product context (`paths.context`, see `context`): `python3 <kit>/skills/context/scripts/context.py summary`, then read the overview, personas, UX principles, business rules and constraints. DESIGN.md (`paths.design`) when present: read sections thesis to references and open at least one reference screen of the same screen type before building. It gives intent and composition; DS names and values come from the profile, and rules win over it. Missing → continue, suggest `context` once. Every direction must respect the business rules and approved decisions; a direction that would change an approved decision says so in `risks`.
 - Write the design question in one sentence ("How should a team see and triage today's tasks?").
-- `python3 $E init <slug> --title "..." --question "..." --directions 3 --app <app>`. Slug: lowercase, hyphens.
+- `python3 $E init <slug> --title "..." --question "..." --directions 3 --app <app>` (canvas: add `--canvas`). Slug: lowercase, hyphens.
 - Fill `brief.md`: what must stay true (requirements, business rules, DS rules), what may vary, how the user will judge, what is out of scope.
 
 ## Step 2. Pick directions that really differ
@@ -55,12 +64,14 @@ Fill `directions.json` for every direction: `name`, `summary` (one sentence), `b
 ## Step 4. Check and compare
 
 - `python3 $E check <slug>` must print `Exploration OK`. It checks pages, DS markers, version meta, raw colours, the description fields and the axis values.
-- `python3 $E compare <slug>` writes `compare.html`: directions side by side or one at a time, in a phone, tablet or desktop frame, with the description (and each `axis: value`) under each.
-- Open `compare.html` with Playwright (installed Chromium; never `playwright install`): no `pageerror`, every frame loads. Look at one screenshot per viewport.
+- HTML pages: `python3 $E compare <slug>` writes `compare.html`: directions side by side or one at a time, in a phone, tablet or desktop frame, with the description (and each `axis: value`) under each.
+- HTML pages: open `compare.html` with Playwright (installed Chromium; never `playwright install`): no `pageerror`, every frame loads. Look at one screenshot per viewport.
 
 - Comparing directions on experience: score each one along the same flow with `<kit>/skills/review/references/heuristics-rubric.md` and put the result into its `pros`, `cons` and `risks`. When the screen has a type in `<kit>/skills/review/references/screens/index.md`, note the Must items each direction leaves out.
 
-## Step 5. Decision gate (mandatory)
+## Step 5. Edit rounds, then the decision gate (mandatory)
+
+Show the directions first and let the user change them: by hand on the canvas, or by asking you. Change only the direction they name; an edit request is not a choice, and never goes into the decision reason. The round ends when the user says which direction they want or asks to choose.
 
 Present the directions and ask the user to choose (AskUserQuestion, one round): one option per direction with its one-line summary and main trade-off, plus "combine" and "none of these". Give your recommendation and why, marked as a recommendation.
 
@@ -68,15 +79,15 @@ Present the directions and ask the user to choose (AskUserQuestion, one round): 
 - Combine: record the base direction and each part kept from another as `--merge "<id>: <part>"`.
 - None fits: ask what is missing; write new directions in the same exploration (keep the rejected ones and their reasons).
 
-Record the answer: `python3 $E choose <slug> <id> --reason "<the user's reason, in their words>" --by "<name>" [--merge ...]`. It sets statuses, writes `decision.md` and refreshes `compare.html`. When the project keeps a decision log, it also records the choice as an `approved` decision (rejected directions under alternatives); `--by` is then required.
+Record the answer: `python3 $E choose <slug> <id> --reason "<the user's reason, in their words>" --by "<name>" [--merge ...]`. It sets statuses, writes `decision.md` and refreshes `compare.html` (HTML pages). When the project keeps a decision log, it also records the choice as an `approved` decision (rejected directions under alternatives); `--by` is then required.
 
 When the chosen direction changes the composition or adds a pattern that DESIGN.md describes, propose the change as a `proposed` decision (`context`: `decisions.py add --status proposed`) and tell the user which section it touches. Never edit DESIGN.md here; a confirmed section changes only after a named person approves the decision.
 
 ## Step 6. Hand over to `prototype`
 
-Pass `prototype`: the chosen page (`<slug>/<id>/index.html`), `decision.md` (reason and merged parts), `brief.md` and the plan wave. The chosen direction is the layout and behaviour reference; `prototype` still runs its component and new-page gates.
+Pass `prototype`: the chosen artboard (`<slug>/board/<file>.dc.html`, plus the canvas link) or page (`<slug>/<id>/index.html`), `decision.md` (reason and merged parts), `brief.md` and the plan wave. The chosen direction is the layout and behaviour reference; `prototype` still runs its component and new-page gates.
 
-Report: exploration path, the question, directions with one line each, the decision and reason, parts merged, DS gaps found (`dsFit.missing`), next step.
+Report: exploration path, canvas link, the question, directions with one line each, the decision and reason, parts merged, DS gaps found (`dsFit.missing`), next step.
 
 ## Rules
 
