@@ -50,5 +50,19 @@
  "handoff.spec.anatomy": "Giải phẫu khối (đo từ prototype): [anatomy/{code}.md](../anatomy/{code}.md)",
  "handoff.gaps.title": "# Chỗ cần hỏi",
  "handoff.gaps.intro": "Dev hoặc agent ghi mỗi chỗ mà spec, giải phẫu khối và prototype đều không trả lời. Không tự đoán và dựng. BA trả lời ở cột cuối; bản sau của gói đưa câu trả lời vào spec.",
- "handoff.gaps.cols": "| Đơn vị | Màn | Câu hỏi | Ai hỏi | Trả lời của BA |\n|---|---|---|---|---|"
+ "handoff.gaps.cols": "| Đơn vị | Màn | Câu hỏi | Ai hỏi | Trả lời của BA |\n|---|---|---|---|---|",
+ "handoff.ba.open.first": "Chào anh/chị BA, thiết kế {item} · {title} ({app}), bản {version}, đã có trên Figma. Nhờ anh/chị review trên Figma trước khi mình đóng gói bàn giao.",
+ "handoff.ba.open.again": "Chào anh/chị BA, mình đã cập nhật {item} · {title} ({app}), bản {version}, theo góp ý lần {round}. Nhờ anh/chị xem lại trước khi mình đóng gói bàn giao.",
+ "handoff.ba.open.version": "Chào anh/chị BA, {item} · {title} ({app}), bản {version}, có thay đổi so với lần anh/chị đã duyệt (bản {old}). Nhờ anh/chị review phần thay đổi trước khi mình đóng gói bàn giao.",
+ "handoff.ba.board": "Figma: {url}",
+ "handoff.ba.scope": "Phạm vi: {n} màn",
+ "handoff.ba.scopeFlows": "Phạm vi: {n} màn, {flows} luồng",
+ "handoff.ba.screens": "Màn cần xem ({n}):",
+ "handoff.ba.more": "và {ids} (cùng bảng Figma)",
+ "handoff.ba.unchanged": "{n} màn còn lại giữ nguyên.",
+ "handoff.ba.fixed": "Đã thay đổi:",
+ "handoff.ba.ask": "Nhờ anh/chị chốt giúp:",
+ "handoff.ba.how": "Góp ý thì anh/chị comment thẳng vào màn trên Figma giúp mình.",
+ "handoff.ba.reply": "Xem xong, anh/chị nhắn lại ở đây \"{item} OK đóng gói\" hoặc \"{item} cần sửa\".",
+ "handoff.ba.due": "Mong anh/chị phản hồi trước {due}."
 }

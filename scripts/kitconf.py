@@ -46,7 +46,7 @@ DEFAULTS = {
                 "specFiles": {"archive": "archive.md", "crossPage": "cross-page.md", "legacy": []},
                 "csv": {"feature": None, "qc": None}, "pre": None, "post": None, "specFields": {},
                 "smokeWidths": [400, 768, 1280], "tokens": False, "tokensInclude": [], "requireNotes": "warn", "gaps": True,
-                "design": True, "personaReview": "require"},
+                "design": True, "personaReview": "require", "baReview": "off"},
     "email": {"subject": "[{app}] Design - {feature} - {version}", "attachLimitMB": 3, "demoLinks": True, "maxItems": 12,
               "template": None, "figmaDevMode": True, "to": [], "cc": []},
     "deploy": {"type": "none", "site": None},
@@ -885,6 +885,8 @@ def check(cfg):
         errs.append("handoff.dsLabel must be one of " + ", ".join(DS_LABEL_SOURCES))
     if h.get("personaReview") not in PERSONA_REVIEW:
         errs.append("handoff.personaReview must be one of " + ", ".join(PERSONA_REVIEW))
+    if h.get("baReview") not in PERSONA_REVIEW:
+        errs.append("handoff.baReview must be one of " + ", ".join(PERSONA_REVIEW))
     rv = cfg.get("review") or {}
     if not isinstance(rv.get("personas"), list) or any(not isinstance(x, dict) or not x.get("id") for x in rv.get("personas") or []):
         errs.append("review.personas must be a list of objects with an id")

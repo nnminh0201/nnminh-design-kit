@@ -110,6 +110,12 @@ CSV files are UTF-8 with BOM (Excel).
 2. With `handoff.figmaRequired`, `pkg.py finalize` stops with an ERROR while `figma_file` is missing or a screen has no node. `--allow-missing-figma` only when the user accepts a draft: `pkg.json > status` becomes `awaiting-figma` (screens in `awaiting_figma`, spec lines "Figma: <not on the board yet>"). Never send a package in that state.
 3. **Awaiting Figma** (a new screen in a patch version, board not updated yet): [package-layout.md](references/package-layout.md#awaiting-figma) has the order (`finalize --allow-missing-figma` → `wireflow` → `pkg.py relink` → `share`). Draft the email only after `relink`.
 
+## Step 8b. BA reviews the board (`handoff.baReview`, default `off`)
+With `require` or `warn`, BA reviews the board on Figma before the zip exists, so a comment changes the prototype and not a package already sent. Details, a round of changes and later versions: [ba-review.md](references/ba-review.md). `B=skills/handoff/scripts/ba_review.py`
+1. `python3 -I $B request --config pkg.json --shots shots [--ask "<point BA must settle>"] [--due "<when>"]` prints the chat message and records that BA was asked. Give the message to the user in a copyable block; the user sends it. **Stop here and wait**: tell the user what to say when BA has answered.
+2. The user says what BA answered. Read the open comments on the board first (`get_comments` with the board node), then record: `$B approve --config pkg.json`, or `$B changes --config pkg.json --note "<short>"` and work through the comments. Silence, a resolved comment or a reaction is never an approval; only the user's word is.
+3. `finalize` checks it: `require` stops while BA has not approved the screens as they are now; `warn` says so and goes on. `--without-ba-review "<reason>"` only when the user says to package without BA. Unattended runs stop at 1.
+
 ## Step 9. Zip
 1. Name: `pkg.py name --config pkg.json` (from `handoff.zipName`); the folder inside has the same name. The version is in `README.md` and the changelog, not in the name. Layout and README tables: [package-layout.md](references/package-layout.md).
 2. Sample attachments (PDF, PPTX, DOCX, XLSX): `python3 -I optimize_attachments.py <files> --out "<package>/attachments"`. Keep files meant to test size limits as they are and say so in README. Still over ~10 MB, or video: leave out, put a download link in README.
@@ -119,6 +125,7 @@ CSV files are UTF-8 with BOM (Excel).
 6. Keep the work-item source (`pkg.json`, manifest, generators, baseline `screens.json`) in `<handoff.dir>/<code>/` for the next version. Captures stay out of the zip.
 
 ## Step 10. Final check
+- `handoff.baReview` on: `ba_review.py status --config pkg.json --shots shots` exits 0, or the report says why the package went out without BA.
 - Wireflow board on the work-item page, title has the version; every screen in `screens.json` has a working `figma` link.
 - Spec check passes; every unit has a screen or is listed as unmatched; `screens/` holds only `screens.json`; `AGENTS.md` exists when there is a spec.
 - Every pin has style notes; values match computed style; every `before → after` has both sides.
@@ -131,7 +138,7 @@ CSV files are UTF-8 with BOM (Excel).
 
 End the report with the next step after development: `verify` compares the developers' build with this prototype.
 
-Name and version, zip name and size before → after, mode and treatment, persona walkthrough (run, high/medium/low findings, ones not taken into the plan; or why it was skipped), number of units, screens, flows and edges (unverified edges), features, test cases, style changes and the baseline used, unmatched items, out of scope, files removed, warnings (DS version mismatch, mock data, local components, items BA must confirm). Multi-page: pages kept and dropped, cross-page edges, size per part, how to open.
+Name and version, zip name and size before → after, mode and treatment, persona walkthrough (run, high/medium/low findings, ones not taken into the plan; or why it was skipped), number of units, screens, flows and edges (unverified edges), features, test cases, style changes and the baseline used, unmatched items, BA review (approved on, rounds; or skipped and why), out of scope, files removed, warnings (DS version mismatch, mock data, local components, items BA must confirm). Multi-page: pages kept and dropped, cross-page edges, size per part, how to open.
 
 ## Rules
 - Never change, republish or move the source app.
